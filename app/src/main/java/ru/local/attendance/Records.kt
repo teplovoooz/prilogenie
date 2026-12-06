@@ -16,7 +16,7 @@ fun normalized(value: String) = tidy(value).lowercase(Locale.ROOT)
 private fun identity(surname: String, name: String, group: String) =
     listOf(surname, name, group).joinToString("") { normalized(it).let { part -> "${part.length}:$part" } }
 
-@Entity(tableName = "fans", indices = [Index("identityKey", unique = true)])
+@Entity(tableName = "fans", indices = [Index("identityKey")])
 data class Fan(val surname: String, val name: String, val groupCode: String, val identityKey: String,
     @PrimaryKey(autoGenerate = true) val id: Long = 0) {
     companion object {
@@ -37,6 +37,11 @@ data class Visit(val eventId: Long, val fanId: Long, @PrimaryKey(autoGenerate = 
 @Entity(tableName = "imports")
 data class CompletedImport(@PrimaryKey val batch: String)
 
+@Entity(tableName = "matches", primaryKeys = ["eventId","sourceKey"], indices = [Index("fanId")],
+    foreignKeys = [ForeignKey(entity = Event::class, parentColumns = ["id"], childColumns = ["eventId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Fan::class, parentColumns = ["id"], childColumns = ["fanId"], onDelete = ForeignKey.CASCADE)])
+data class ImportMatch(val eventId: Long, val sourceKey: String, val fanId: Long)
+
 data class Person(val eventId: Long, val surname: String, val name: String, val groupCode: String,
     val id: Long = 0, val fanId: Long = 0)
 
@@ -51,25 +56,66 @@ abstract class Records {
     @Insert abstract suspend fun insert(event: Event): Long
     @Delete abstract suspend fun deleteEvent(event: Event)
     @Delete abstract suspend fun deleteFan(fan: Fan)
-    @Update(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun updateFan(fan: Fan): Int
-    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addFan(fan: Fan): Long
-    @Query("SELECT id FROM fans WHERE identityKey=:key") abstract suspend fun findFan(key: String): Long
+    @Update abstract suspend fun writeFan(fan: Fan): Int
+    @Insert abstract suspend fun insertFan(fan: Fan): Long
+    @Query("SELECT id FROM fans WHERE identityKey=:key ORDER BY id") abstract suspend fun matchingIds(key: String): List<Long>
+    @Transaction open suspend fun updateFan(fan: Fan): Int {
+        val same = matchingIds(fan.identityKey)
+        if (same.isNotEmpty() && fan.id !in same) return 0
+        return writeFan(fan)
+    }
+    @Transaction open suspend fun addFan(fan: Fan): Long =
+        if (matchingIds(fan.identityKey).isEmpty()) insertFan(fan) else -1
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun addVisit(visit: Visit): Long
     @Query("DELETE FROM visits WHERE id=:id") abstract suspend fun deleteVisit(id: Long)
-    @Query("UPDATE OR IGNORE visits SET fanId=:fanId WHERE id=:id") abstract suspend fun relink(id: Long, fanId: Long): Int
+    @Query("SELECT events.* FROM events JOIN visits ON visits.eventId=events.id WHERE visits.fanId=:id ORDER BY gameDate DESC, events.id DESC")
+    abstract fun history(id: Long): Flow<List<Event>>
+    @Query("SELECT * FROM fans ORDER BY id") abstract suspend fun allFans(): List<Fan>
+    @Query("SELECT * FROM events ORDER BY id") abstract suspend fun allEvents(): List<Event>
+    @Query("SELECT * FROM visits ORDER BY id") abstract suspend fun allVisits(): List<Visit>
+    @Query("SELECT * FROM matches ORDER BY eventId,sourceKey") abstract suspend fun allMatches(): List<ImportMatch>
+    @Query("SELECT * FROM matches WHERE eventId=:id") abstract suspend fun matches(id: Long): List<ImportMatch>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun rememberMatch(match: ImportMatch)
+    @Query("DELETE FROM events") abstract suspend fun clearEvents()
+    @Query("DELETE FROM fans") abstract suspend fun clearFans()
+    @Insert abstract suspend fun restoreVisits(visits: List<Visit>)
+    @Transaction open suspend fun backup() = Backup(allFans(), allEvents(), allVisits(), allMatches())
+    @Transaction open suspend fun restore(copy: Backup) {
+        copy.validate()
+        clearEvents()
+        clearFans()
+        copy.events.forEach { insert(it) }
+        copy.fans.forEach { insertFan(it) }
+        restoreVisits(copy.visits)
+        copy.matches.forEach { rememberMatch(it) }
+    }
+    @Transaction open suspend fun preview(id: Long, rows: List<SourceRow>, choices: Map<Int,Long>) =
+        planImport(rows, choices, allFans(), snapshot(id).map { it.fanId }.toSet(), matches(id))
+    @Transaction open suspend fun applyImport(id: Long, rows: List<SourceRow>, choices: Map<Int,Long>, expected: ImportPlan) {
+        val plan = preview(id,rows,choices)
+        require(plan == expected && plan.ready) { "Данные изменились. Проверьте предварительный результат ещё раз." }
+        val newIds = mutableMapOf<Long,Long>()
+        plan.entries.forEach { entry ->
+            val target = entry.target ?: return@forEach
+            if (target == SKIP) return@forEach
+            val fanId = if (target > 0) target else newIds.getOrPut(target) { insertFan(entry.row.card) }
+            addVisit(Visit(id,fanId))
+            rememberMatch(ImportMatch(id,entry.row.sourceKey,fanId))
+        }
+    }
 
     private suspend fun resolve(p: Person): Long {
         if (p.fanId != 0L) return p.fanId
         val fan = Fan.from(p.surname, p.name, p.groupCode)
-        val inserted = addFan(fan)
-        return if (inserted == -1L) findFan(fan.identityKey) else inserted
+        val ids = matchingIds(fan.identityKey)
+        require(ids.size <= 1) { "Выберите нужную карточку из подсказок" }
+        return ids.firstOrNull() ?: insertFan(fan)
     }
     @Transaction open suspend fun insert(person: Person): Long = addVisit(Visit(person.eventId, resolve(person)))
-    @Transaction open suspend fun update(person: Person): Boolean = relink(person.id, resolve(person)) == 1
     suspend fun delete(person: Person) = deleteVisit(person.id)
 }
 
-@Database(entities = [Event::class, Fan::class, Visit::class, CompletedImport::class], version = 3, exportSchema = false)
+@Database(entities = [Event::class, Fan::class, Visit::class, CompletedImport::class, ImportMatch::class], version = 4, exportSchema = false)
 abstract class AttendanceDatabase : RoomDatabase() {
     abstract fun records(): Records
     companion object {
@@ -101,6 +147,13 @@ abstract class AttendanceDatabase : RoomDatabase() {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE events ADD COLUMN gameDate TEXT")
                         dateExistingGames(db)
+                    }
+                }, object : Migration(3,4) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("DROP INDEX index_fans_identityKey")
+                        db.execSQL("CREATE INDEX index_fans_identityKey ON fans(identityKey)")
+                        db.execSQL("CREATE TABLE matches(eventId INTEGER NOT NULL, sourceKey TEXT NOT NULL, fanId INTEGER NOT NULL, PRIMARY KEY(eventId,sourceKey), FOREIGN KEY(eventId) REFERENCES events(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(fanId) REFERENCES fans(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                        db.execSQL("CREATE INDEX index_matches_fanId ON matches(fanId)")
                     }
                 })
     }

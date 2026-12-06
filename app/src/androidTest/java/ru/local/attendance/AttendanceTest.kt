@@ -33,7 +33,7 @@ class AttendanceTest {
         see("Фамилия")
         ui.onNodeWithText("Фамилия").performTextInput("Ёлкина")
         ui.onNodeWithText("Имя").performTextInput("Алёна")
-        ui.onNodeWithText("Добавить").assertIsNotEnabled()
+        ui.onNodeWithText("Добавить").assertIsEnabled()
         ui.onNodeWithText("Группа").performTextInput("001")
         ui.onNodeWithText("Добавить").performClick()
         ui.waitUntil(10000) {
@@ -47,7 +47,7 @@ class AttendanceTest {
         }
         see("Ёлкина Алёна")
         ui.onNodeWithText("Действия").performScrollTo().performClick()
-        ui.onNodeWithText("Редактировать").performClick()
+        ui.onNodeWithText("Исправить данные болельщика").performClick()
         ui.onNode(hasText("001") and hasSetTextAction()).performTextReplacement("ИС-24")
         ui.onNodeWithText("Сохранить").performClick()
         see("Группа ИС-24")
@@ -104,7 +104,8 @@ class AttendanceTest {
         val id = records.insert(person)
         records.insert(Person(event, "Андреева", "Анна", "ИС-24"))
         records.insert(Person(other, "Орлов", "Лев", "003"))
-        records.update(person.copy(id = id, name = "Павел"))
+        val savedCard = records.snapshot(event).first { it.id == id }
+        records.updateFan(Fan.from(person.surname,"Павел",person.groupCode).copy(id = savedCard.fanId))
         database.close()
         val reopened = open()
         try {

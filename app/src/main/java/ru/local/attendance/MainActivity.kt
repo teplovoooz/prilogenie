@@ -7,8 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,7 +46,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Attendance(db: Records) {
+internal fun Attendance(db: Records) {
     val context = LocalContext.current
     val events by remember(db) { db.events() }.collectAsState(initial = emptyList())
     var selected by rememberSaveable { mutableLongStateOf(0L) }
@@ -84,10 +82,12 @@ private fun Attendance(db: Records) {
             else if (selected == 0L) {
                 Spacer(Modifier.height(24.dp))
                 Text("Посещаемость", style = MaterialTheme.typography.headlineLarge)
+                Text("developed by teplovoooz", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { newEvent = true }) { Text("Создать мероприятие") }
                     OutlinedButton(onClick = { directory = true }) { Text("База") }
+                    BackupMenu(db,notify)
                 }
                 Spacer(Modifier.height(20.dp))
                 Text("Мероприятия", style = MaterialTheme.typography.titleLarge)
@@ -109,6 +109,7 @@ private fun Attendance(db: Records) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { selected = 0L }) { Text("Назад") }
+                    ImportList(db,selected,selectedTitle,notify)
                     TextButton(onClick = { exportName = true }) { Text("Экспорт в Word") }
                 }
                 EventScreen(db, selected, selectedTitle, notify)
@@ -183,7 +184,7 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
         item {
             Text(title, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))
-            PersonForm(null, fans, "Добавить", notify) { surname, name, group, fan ->
+            PersonForm(fans, notify) { surname, name, group, fan ->
                 if (db.insert(Person(id, surname, name, group, fanId = fan)) == -1L)
                     notify("Болельщик уже отмечен на этой игре")
             }
@@ -196,12 +197,12 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
         itemsIndexed(people, key = { _, p -> p.id }) { index, p ->
             var menu by remember { mutableStateOf(false) }
             ListItem(headlineContent = { Text(p.surname + " " + p.name) },
-                supportingContent = { Text("Группа " + p.groupCode) }, leadingContent = { Text((index + 1).toString()) },
+                supportingContent = { Text(if (p.groupCode.isEmpty()) "Группа не указана" else "Группа " + p.groupCode) }, leadingContent = { Text((index + 1).toString()) },
                 trailingContent = {
                     Box {
                         TextButton(onClick = { menu = true }) { Text("Действия") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Редактировать") }, onClick = { menu = false; edit = p.id })
+                            DropdownMenuItem(text = { Text("Исправить данные болельщика") }, onClick = { menu = false; edit = p.fanId })
                             DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; remove = p.id })
                         }
                     }
@@ -209,20 +210,12 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
             HorizontalDivider()
         }
     }
-    people.find { it.id == edit }?.let { person ->
-        AlertDialog(onDismissRequest = { edit = 0 }, title = { Text("Редактирование") }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                PersonForm(person, fans, "Сохранить", notify) { surname, name, group, fan ->
-                    if (db.update(person.copy(surname = surname, name = name, groupCode = group, fanId = fan)))
-                        edit = 0
-                    else notify("Болельщик уже отмечен на этой игре")
-                }
-            }
-        }, confirmButton = {}, dismissButton = { TextButton(onClick = { edit = 0 }) { Text("Отмена") } })
+    fans.find { it.id == edit }?.let { fan ->
+        FanDialog(db, fan, { edit = 0 })
     }
     people.find { it.id == remove }?.let { person ->
-        AlertDialog(onDismissRequest = { remove = 0 }, title = { Text("Удалить участника?") },
-            text = { Text(person.surname + " " + person.name + ", группа " + person.groupCode) },
+        AlertDialog(onDismissRequest = { remove = 0 }, title = { Text("Снять отметку с этой игры?") },
+            text = { Text(person.surname + " " + person.name + ". Карточка и посещения других игр сохранятся.") },
             confirmButton = {
                 TextButton(onClick = {
                     remove = 0
@@ -236,15 +229,15 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
 }
 
 @Composable
-private fun PersonForm(initial: Person?, fans: List<Fan>, action: String, notify: (String) -> Unit,
+private fun PersonForm(fans: List<Fan>, notify: (String) -> Unit,
     save: suspend (String, String, String, Long) -> Unit) {
-    var surname by rememberSaveable { mutableStateOf(initial?.surname.orEmpty()) }
-    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
-    var group by rememberSaveable { mutableStateOf(initial?.groupCode.orEmpty()) }
+    var surname by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var group by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var selectedFan by rememberSaveable { mutableLongStateOf(initial?.fanId ?: 0L) }
+    var selectedFan by rememberSaveable { mutableLongStateOf(0L) }
     var active by rememberSaveable { mutableIntStateOf(-1) }
-    val valid = surname.isNotBlank() && name.isNotBlank() && (group.isNotBlank() || selectedFan != 0L) && !busy
+    val valid = surname.isNotBlank() && name.isNotBlank() && !busy
     val first = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -254,16 +247,14 @@ private fun PersonForm(initial: Person?, fans: List<Fan>, action: String, notify
             scope.launch {
                 try {
                     save(surname.trim(), name.trim(), group.trim(), selectedFan)
-                    if (initial == null) {
-                        surname = ""
-                        name = ""
-                        group = ""
-                        selectedFan = 0
-                        active = -1
-                        first.requestFocus()
-                    }
+                    surname = ""
+                    name = ""
+                    group = ""
+                    selectedFan = 0
+                    active = -1
+                    first.requestFocus()
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { notify("Не удалось сохранить участника") }
+                catch (e: Exception) { notify(e.localizedMessage ?: "Не удалось сохранить участника") }
                 finally { busy = false }
             }
         }
@@ -304,6 +295,6 @@ private fun PersonForm(initial: Person?, fans: List<Fan>, action: String, notify
                 }
             }
         }
-        Button(onClick = commit, enabled = valid, modifier = Modifier.fillMaxWidth()) { Text(action) }
+        Button(onClick = commit, enabled = valid, modifier = Modifier.fillMaxWidth()) { Text("Добавить") }
     }
 }

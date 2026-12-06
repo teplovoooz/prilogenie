@@ -53,7 +53,7 @@ internal fun FanDirectory(db: Records, back: () -> Unit) {
 }
 
 @Composable
-private fun FanDialog(db: Records, fan: Fan?, close: () -> Unit, remove: (Long) -> Unit) {
+internal fun FanDialog(db: Records, fan: Fan?, close: () -> Unit, remove: ((Long) -> Unit)? = null) {
     var surname by rememberSaveable { mutableStateOf(fan?.surname.orEmpty()) }
     var name by rememberSaveable { mutableStateOf(fan?.name.orEmpty()) }
     var group by rememberSaveable { mutableStateOf(fan?.groupCode.orEmpty()) }
@@ -67,7 +67,12 @@ private fun FanDialog(db: Records, fan: Fan?, close: () -> Unit, remove: (Long) 
                 OutlinedTextField(surname, { surname = it }, label = { Text("Фамилия") }, singleLine = true)
                 OutlinedTextField(name, { name = it }, label = { Text("Имя") }, singleLine = true)
                 OutlinedTextField(group, { group = it }, label = { Text("Группа") }, singleLine = true)
-                if (fan != null) TextButton(onClick = { remove(fan.id) }, enabled = !busy) {
+                if (fan != null) {
+                    val history by remember(db,fan.id) { db.history(fan.id) }.collectAsState(initial = emptyList())
+                    Text("Посещено игр: ${history.size}", style = MaterialTheme.typography.titleMedium)
+                    history.forEach { event -> Text("${event.gameDate?.let(::displayDate) ?: "Без даты"} · ${event.title}") }
+                }
+                if (fan != null && remove != null) TextButton(onClick = { remove(fan.id) }, enabled = !busy) {
                     Text("Удалить из базы", color = MaterialTheme.colorScheme.error)
                 }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
