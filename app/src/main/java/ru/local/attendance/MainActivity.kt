@@ -22,9 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -52,6 +54,8 @@ private fun Attendance(db: Records) {
     var selected by rememberSaveable { mutableLongStateOf(0L) }
     var selectedTitle by rememberSaveable { mutableStateOf("") }
     var newEvent by rememberSaveable { mutableStateOf(false) }
+    var directory by rememberSaveable { mutableStateOf(false) }
+    var removeEvent by rememberSaveable { mutableLongStateOf(0L) }
     var exportName by rememberSaveable { mutableStateOf(false) }
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -73,20 +77,28 @@ private fun Attendance(db: Records) {
             }
         }
     }
-    BackHandler(enabled = selected != 0L) { selected = 0L }
+    BackHandler(enabled = selected != 0L || directory) { selected = 0L; directory = false }
     Scaffold(snackbarHost = { SnackbarHost(messages) }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
-            if (selected == 0L) {
+            if (directory) FanDirectory(db) { directory = false }
+            else if (selected == 0L) {
                 Spacer(Modifier.height(24.dp))
                 Text("Посещаемость", style = MaterialTheme.typography.headlineLarge)
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = { newEvent = true }) { Text("Создать мероприятие") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { newEvent = true }) { Text("Создать мероприятие") }
+                    OutlinedButton(onClick = { directory = true }) { Text("База") }
+                }
                 Spacer(Modifier.height(20.dp))
                 Text("Мероприятия", style = MaterialTheme.typography.titleLarge)
                 if (events.isEmpty()) Text("Пока нет мероприятий", modifier = Modifier.padding(vertical = 12.dp))
                 LazyColumn {
                     items(events, key = { it.id }) { event ->
-                        ListItem(headlineContent = { Text(event.title) }, modifier = Modifier.clickable {
+                        ListItem(headlineContent = { Text(event.title) }, supportingContent = {
+                            Text(event.gameDate?.let(::displayDate) ?: "Дата не указана")
+                        }, trailingContent = {
+                            TextButton(onClick = { removeEvent = event.id }, modifier = Modifier.testTag("delete-event-${event.id}")) { Text("Удалить") }
+                        }, modifier = Modifier.clickable {
                             selectedTitle = event.title
                             selected = event.id
                         })
@@ -103,11 +115,15 @@ private fun Attendance(db: Records) {
             }
         }
     }
-    if (newEvent) NameDialog("Новое мероприятие", "Название", "", "Создать", { newEvent = false }) { title ->
+    events.find { it.id == removeEvent }?.let { event ->
+        DeleteDialog("Удалить мероприятие?", "«${event.title}» и все отметки этой игры будут удалены. Карточки болельщиков останутся в базе.",
+            { removeEvent = 0 }) { db.deleteEvent(event) }
+    }
+    if (newEvent) NewEventDialog({ newEvent = false }) { title, date ->
         newEvent = false
         scope.launch {
             try {
-                val id = db.insert(Event(title))
+                val id = db.insert(Event(title, gameDate = date))
                 selectedTitle = title
                 selected = id
             } catch (e: CancellationException) { throw e }
@@ -120,6 +136,28 @@ private fun Attendance(db: Records) {
         try { save.launch(WordReport.filename(value)) }
         catch (e: android.content.ActivityNotFoundException) { notify("Системное окно сохранения недоступно") }
     }
+}
+
+@Composable
+private fun NewEventDialog(close: () -> Unit, submit: (String, String) -> Unit) {
+    var title by rememberSaveable { mutableStateOf("") }
+    val current = rememberSaveable { today() }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val date = chosen ?: dateFromTitle(title, current.take(4)) ?: current
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = close, title = { Text("Новое мероприятие") }, text = {
+        Column {
+            OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Название") })
+            TextButton(onClick = {
+                val (year, month, day) = date.split('-').map { it.toInt() }
+                android.app.DatePickerDialog(context, { _, y, m, d ->
+                    chosen = "%04d-%02d-%02d".format(java.util.Locale.ROOT, y, m + 1, d)
+                }, year, month - 1, day).show()
+            }) { Text("Дата игры · " + displayDate(date)) }
+        }
+    }, confirmButton = {
+        TextButton(onClick = { submit(title.trim(), date) }, enabled = title.isNotBlank()) { Text("Создать") }
+    }, dismissButton = { TextButton(onClick = close) { Text("Отмена") } })
 }
 
 @Composable
@@ -136,6 +174,7 @@ private fun NameDialog(title: String, label: String, initial: String, confirm: S
 @Composable
 private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -> Unit) {
     val people by remember(db, id) { db.people(id) }.collectAsState(initial = emptyList())
+    val fans by remember(db) { db.fans() }.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var edit by rememberSaveable { mutableLongStateOf(0L) }
     var remove by rememberSaveable { mutableLongStateOf(0L) }
@@ -144,8 +183,9 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
         item {
             Text(title, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))
-            PersonForm(null, "Добавить", notify) { surname, name, group ->
-                db.insert(Person(id, surname, name, group))
+            PersonForm(null, fans, "Добавить", notify) { surname, name, group, fan ->
+                if (db.insert(Person(id, surname, name, group, fanId = fan)) == -1L)
+                    notify("Болельщик уже отмечен на этой игре")
             }
         }
         item {
@@ -172,9 +212,10 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
     people.find { it.id == edit }?.let { person ->
         AlertDialog(onDismissRequest = { edit = 0 }, title = { Text("Редактирование") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                PersonForm(person, "Сохранить", notify) { surname, name, group ->
-                    db.update(person.copy(surname = surname, name = name, groupCode = group))
-                    edit = 0
+                PersonForm(person, fans, "Сохранить", notify) { surname, name, group, fan ->
+                    if (db.update(person.copy(surname = surname, name = name, groupCode = group, fanId = fan)))
+                        edit = 0
+                    else notify("Болельщик уже отмечен на этой игре")
                 }
             }
         }, confirmButton = {}, dismissButton = { TextButton(onClick = { edit = 0 }) { Text("Отмена") } })
@@ -195,13 +236,15 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
 }
 
 @Composable
-private fun PersonForm(initial: Person?, action: String, notify: (String) -> Unit,
-    save: suspend (String, String, String) -> Unit) {
+private fun PersonForm(initial: Person?, fans: List<Fan>, action: String, notify: (String) -> Unit,
+    save: suspend (String, String, String, Long) -> Unit) {
     var surname by rememberSaveable { mutableStateOf(initial?.surname.orEmpty()) }
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var group by rememberSaveable { mutableStateOf(initial?.groupCode.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
-    val valid = surname.isNotBlank() && name.isNotBlank() && group.isNotBlank() && !busy
+    var selectedFan by rememberSaveable { mutableLongStateOf(initial?.fanId ?: 0L) }
+    var active by rememberSaveable { mutableIntStateOf(-1) }
+    val valid = surname.isNotBlank() && name.isNotBlank() && (group.isNotBlank() || selectedFan != 0L) && !busy
     val first = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -210,11 +253,13 @@ private fun PersonForm(initial: Person?, action: String, notify: (String) -> Uni
             busy = true
             scope.launch {
                 try {
-                    save(surname.trim(), name.trim(), group.trim())
+                    save(surname.trim(), name.trim(), group.trim(), selectedFan)
                     if (initial == null) {
                         surname = ""
                         name = ""
                         group = ""
+                        selectedFan = 0
+                        active = -1
                         first.requestFocus()
                     }
                 } catch (e: CancellationException) { throw e }
@@ -226,13 +271,39 @@ private fun PersonForm(initial: Person?, action: String, notify: (String) -> Uni
     val next = KeyboardOptions(imeAction = ImeAction.Next)
     val advance = KeyboardActions(onNext = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) })
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(surname, { surname = it }, Modifier.fillMaxWidth().focusRequester(first),
-            readOnly = busy, label = { Text("Фамилия") }, singleLine = true, keyboardOptions = next, keyboardActions = advance)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), readOnly = busy, label = { Text("Имя") },
-            singleLine = true, keyboardOptions = next, keyboardActions = advance)
-        OutlinedTextField(group, { group = it }, Modifier.fillMaxWidth(), readOnly = busy, label = { Text("Группа") },
-            singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { commit() }))
+        listOf("Фамилия" to surname, "Имя" to name, "Группа" to group).forEachIndexed { index, (label, value) ->
+            val modifier = if (index == 0) Modifier.focusRequester(first) else Modifier
+            OutlinedTextField(value, { input ->
+                when (index) { 0 -> surname = input; 1 -> name = input; else -> group = input }
+                selectedFan = 0
+                active = index
+            }, modifier.fillMaxWidth().onFocusChanged {
+                if (!it.hasFocus && active == index) active = -1
+            }, readOnly = busy, label = { Text(label) }, singleLine = true,
+                keyboardOptions = if (index == 2) KeyboardOptions(imeAction = ImeAction.Done) else next,
+                keyboardActions = if (index == 2) KeyboardActions(onDone = { commit() }) else advance)
+            if (active == index && value.isNotBlank()) {
+                val matches = remember(fans, index, value) {
+                    val query = normalized(value)
+                    fans.filter {
+                        val part = when (index) { 0 -> it.surname; 1 -> it.name; else -> it.groupCode }
+                        normalized(part).contains(query)
+                    }.sortedWith(compareBy({ normalized(it.surname) }, { normalized(it.name) }, { it.groupCode }))
+                }
+                if (matches.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
+                    items(matches, key = { it.id }) { fan ->
+                        Text("${fan.surname} ${fan.name} · ${fan.groupCode.ifEmpty { "группа не указана" }}",
+                            Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                surname = fan.surname
+                                name = fan.name
+                                group = fan.groupCode
+                                selectedFan = fan.id
+                                active = -1
+                            }.padding(12.dp))
+                    }
+                }
+            }
+        }
         Button(onClick = commit, enabled = valid, modifier = Modifier.fillMaxWidth()) { Text(action) }
     }
 }
