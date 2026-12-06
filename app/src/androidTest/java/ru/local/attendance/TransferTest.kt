@@ -8,7 +8,6 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.room.Room
@@ -35,10 +34,30 @@ class TransferTest {
     private fun row(s: String, n: String, g: String) = SourceRow(s,n,g,"$s $n $g")
     private fun see(text: String) = ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun selectedColorSurvivesRecreation() {
+        fun settings() = ui.onNodeWithContentDescription("Настройки").performClick()
+        settings()
+        val original = Accent.values().single { option ->
+            ui.onAllNodes(hasText(option.label) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val target = if (original == Accent.BLUE) Accent.ORANGE else Accent.BLUE
+        ui.onNodeWithText(target.label).performScrollTo().performClick()
+        try {
+            ui.onNodeWithText(target.label).assertIsSelected()
+            ui.onNodeWithText("Готово").performClick()
+            ui.activityRule.scenario.recreate()
+            settings()
+            ui.onNodeWithText(target.label).assertIsSelected()
+        } finally {
+            ui.onNodeWithText(original.label).performScrollTo().performClick()
+            ui.onNodeWithText("Готово").performClick()
+        }
+    }
+
     @Test fun calendarInsertsDateIntoTitle() = runBlocking {
         assertEquals("Матч 05.01.2027", titleWithGameDate("Матч", "2027-01-05"))
         assertEquals("Матч 05.01.2027 (финал)", titleWithGameDate("Матч 31.12.2026 (финал)", "2027-01-05"))
-        ui.runOnUiThread { ui.activity.setContent { MaterialTheme { Attendance(db) } } }
+        ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
         val create = ui.onNodeWithText("Создать мероприятие")
         val copies = ui.onNodeWithText("Копии")
         assertTrue(copies.fetchSemanticsNode().boundsInRoot.top >= create.fetchSemanticsNode().boundsInRoot.bottom)
@@ -168,7 +187,7 @@ class TransferTest {
     @Test fun previewOnScreen() = runBlocking {
         val id = db.insert(Event("Тест импорта"))
         val rows = listOf(row("Пример","Ада","001"))
-        ui.runOnUiThread { ui.activity.setContent { MaterialTheme { ImportPreview(db,id,"Тест импорта",rows,{},{}) } } }
+        ui.runOnUiThread { ui.activity.setContent { AttendanceTheme { _, _ -> ImportPreview(db,id,"Тест импорта",rows,{},{}) } } }
         try { see("Новых карточек: 1 · Новых отметок: 1") }
         catch (e: Throwable) { throw AssertionError(ui.onAllNodes(isRoot()).printToString(),e) }
         assertTrue(db.allFans().isEmpty())
@@ -196,7 +215,7 @@ class TransferTest {
         val id = db.insert(Event("Тест файла",gameDate="2026-04-03"))
         try {
             ui.runOnUiThread { ui.activity.setContent {
-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { MaterialTheme { Attendance(db) } }
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { Attendance(db) }
             } }
             see("Тест файла")
             ui.onNodeWithText("Тест файла").performClick()
@@ -234,7 +253,7 @@ class TransferTest {
         val other = db.insert(Event("Вторая игра",gameDate="2026-01-03"))
         val known = db.insertFan(Fan.from("Условный","Лев","ГР-001"))
         db.addVisit(Visit(other,known))
-        ui.runOnUiThread { ui.activity.setContent { MaterialTheme { Attendance(db) } } }
+        ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
         see("developed by teplovoooz")
         ui.onNodeWithText("Первая игра").performClick()
         fun field(label: String) = ui.onNode(hasText(label) and hasSetTextAction())

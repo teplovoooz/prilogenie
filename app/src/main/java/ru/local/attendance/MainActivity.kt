@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -37,21 +37,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val records = AttendanceDatabase.open(this).records()
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF17624C),
-                primaryContainer = Color(0xFFDAEFE5), background = Color(0xFFFAFCFA))) {
-                Attendance(records)
-            }
+            Attendance(records)
         }
     }
 }
 
 @Composable
 internal fun Attendance(db: Records) {
+    AttendanceTheme { accent, choose -> AttendanceScreens(db, accent, choose) }
+}
+
+@Composable
+private fun AttendanceScreens(db: Records, accent: Accent, choose: (Accent) -> Unit) {
     val context = LocalContext.current
     val events by remember(db) { db.events() }.collectAsState(initial = emptyList())
     var selected by rememberSaveable { mutableLongStateOf(0L) }
     var selectedTitle by rememberSaveable { mutableStateOf("") }
     var newEvent by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     var directory by rememberSaveable { mutableStateOf(false) }
     var removeEvent by rememberSaveable { mutableLongStateOf(0L) }
     var exportName by rememberSaveable { mutableStateOf(false) }
@@ -81,8 +84,15 @@ internal fun Attendance(db: Records) {
             if (directory) FanDirectory(db) { directory = false }
             else if (selected == 0L) {
                 Spacer(Modifier.height(24.dp))
-                Text("Посещаемость", style = MaterialTheme.typography.headlineLarge)
-                Text("developed by teplovoooz", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Посещаемость", style = MaterialTheme.typography.headlineLarge)
+                        Text("developed by teplovoooz", style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { settings = true }) {
+                        Icon(painterResource(R.drawable.ic_settings), contentDescription = "Настройки")
+                    }
+                }
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { newEvent = true }) { Text("Создать мероприятие") }
@@ -116,6 +126,7 @@ internal fun Attendance(db: Records) {
             }
         }
     }
+    if (settings) AppearanceDialog(accent, choose) { settings = false }
     events.find { it.id == removeEvent }?.let { event ->
         DeleteDialog("Удалить мероприятие?", "«${event.title}» и все отметки этой игры будут удалены. Карточки болельщиков останутся в базе.",
             { removeEvent = 0 }) { db.deleteEvent(event) }
