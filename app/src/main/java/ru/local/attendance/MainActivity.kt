@@ -87,8 +87,8 @@ internal fun Attendance(db: Records) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { newEvent = true }) { Text("Создать мероприятие") }
                     OutlinedButton(onClick = { directory = true }) { Text("База") }
-                    BackupMenu(db,notify)
                 }
+                BackupMenu(db,notify)
                 Spacer(Modifier.height(20.dp))
                 Text("Мероприятия", style = MaterialTheme.typography.titleLarge)
                 if (events.isEmpty()) Text("Пока нет мероприятий", modifier = Modifier.padding(vertical = 12.dp))
@@ -152,7 +152,9 @@ private fun NewEventDialog(close: () -> Unit, submit: (String, String) -> Unit) 
             TextButton(onClick = {
                 val (year, month, day) = date.split('-').map { it.toInt() }
                 android.app.DatePickerDialog(context, { _, y, m, d ->
-                    chosen = "%04d-%02d-%02d".format(java.util.Locale.ROOT, y, m + 1, d)
+                    val picked = "%04d-%02d-%02d".format(java.util.Locale.ROOT, y, m + 1, d)
+                    title = titleWithGameDate(title, picked)
+                    chosen = picked
                 }, year, month - 1, day).show()
             }) { Text("Дата игры · " + displayDate(date)) }
         }

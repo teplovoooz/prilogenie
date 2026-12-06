@@ -35,6 +35,32 @@ class TransferTest {
     private fun row(s: String, n: String, g: String) = SourceRow(s,n,g,"$s $n $g")
     private fun see(text: String) = ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun calendarInsertsDateIntoTitle() = runBlocking {
+        assertEquals("Матч 05.01.2027", titleWithGameDate("Матч", "2027-01-05"))
+        assertEquals("Матч 05.01.2027 (финал)", titleWithGameDate("Матч 31.12.2026 (финал)", "2027-01-05"))
+        ui.runOnUiThread { ui.activity.setContent { MaterialTheme { Attendance(db) } } }
+        val create = ui.onNodeWithText("Создать мероприятие")
+        val copies = ui.onNodeWithText("Копии")
+        assertTrue(copies.fetchSemanticsNode().boundsInRoot.top >= create.fetchSemanticsNode().boundsInRoot.bottom)
+        create.performClick()
+        val device = androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+        val confirm = androidx.test.uiautomator.By.res("android", "button1")
+        fun pick() {
+            ui.onNodeWithText("Дата игры · ", substring = true).performClick()
+            requireNotNull(device.wait(androidx.test.uiautomator.Until.findObject(confirm),5000)).click()
+        }
+        pick()
+        val date = displayDate(today())
+        val field = ui.onNode(hasText("Название") and hasSetTextAction())
+        field.assert(hasText(date))
+        field.performTextReplacement("Финал $date")
+        pick()
+        field.assert(hasText("Финал $date"))
+        ui.onNodeWithText("Создать").performClick()
+        ui.waitUntil { runBlocking { db.allEvents().singleOrNull()?.title == "Финал $date" } }
+        assertEquals(today(),db.allEvents().single().gameDate)
+    }
+
     @Test fun csvWordAndConflictChoices() = runBlocking {
         val file = "\uFEFFИмя;Группа;Фамилия\r\nТест;001;\"А, Б\"\r\nТест;;А\r\n"
         val csv = parseRoster(file.byteInputStream())
