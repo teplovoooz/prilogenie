@@ -1,4 +1,4 @@
-﻿package ru.local.attendance
+package ru.local.attendance
 
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
@@ -14,7 +14,7 @@ internal fun InputStream.limitedBytes(): ByteArray {
     while (true) {
         val n = read(buffer)
         if (n < 0) break
-        require(result.size() + n <= fileLimit) { "Файл слишком большой (предел 12 МБ)" }
+        if (result.size() + n > fileLimit) throw MessageError(R.string.file_limit)
         result.write(buffer,0,n)
     }
     return result.toByteArray()
@@ -26,16 +26,23 @@ fun parseRoster(input: InputStream): List<SourceRow> {
         ZipInputStream(bytes.inputStream()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null && entry.name != "word/document.xml") { entry = zip.nextEntry }
-            require(entry != null) { "В файле нет документа Word" }
+            if (entry == null) throw MessageError(R.string.not_word)
             wordRows(zip.limitedBytes())
         }
     } else csvRows(bytes.inputStream().readerStrict().readText().removePrefix("\uFEFF"))
-    require(rows.isNotEmpty()) { "В списке нет строк с болельщиками" }
+    if (rows.isEmpty()) throw MessageError(R.string.no_roster_rows)
     // Keep an explicit choice scoped to this file and row. Another list may contain
     // a different person with the same name and no group.
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it) }
     return rows.mapIndexed { index, row -> row.copy(sourceKey = "$digest:$index") }
+}
+
+private fun columnName(value: String) = when (val header = normalized(value)) {
+    "last name", "surname" -> "фамилия"
+    "first name", "given name" -> "имя"
+    "group" -> "группа"
+    else -> header
 }
 
 private fun csvRows(text: String): List<SourceRow> {
@@ -57,19 +64,19 @@ private fun csvRows(text: String): List<SourceRow> {
             c == delimiter -> finishCell()
             c == '\n' || c == '\r' -> { if (c == '\r' && text.getOrNull(i) == '\n') i++; finishRow() }
             c == '"' && cell.isEmpty() && !closed -> quoted = true
-            else -> { require(!closed && c != '"') { "Ошибка кавычек CSV" }; cell.append(c) }
+            else -> { if (closed || c == '"') throw MessageError(R.string.csv_quotes); cell.append(c) }
         }
     }
-    require(!quoted) { "Незакрытые кавычки CSV" }
+    if (quoted) throw MessageError(R.string.csv_unclosed)
     finishRow()
-    val headers = records.firstOrNull()?.map(::normalized).orEmpty()
+    val headers = records.firstOrNull()?.map(::columnName).orEmpty()
     val columns = listOf("фамилия","имя","группа").map { label ->
-        require(headers.count { it == label } == 1) { "CSV должен содержать колонки Фамилия, Имя, Группа" }
+        if (headers.count { it == label } != 1) throw MessageError(R.string.csv_headers)
         headers.indexOf(label)
     }
     return records.drop(1).mapIndexed { index, values ->
         val (s,n,g) = columns.map { values.getOrNull(it).orEmpty() }
-        SourceRow(s,n,g,"Строка ${index+2}: " + values.joinToString(" · "),review = values.size > headers.size)
+        SourceRow(s,n,g,values.joinToString(" · "),review = values.size > headers.size, lineNumber = index+2)
     }
 }
 
@@ -108,7 +115,7 @@ private fun wordRows(xml: ByteArray): List<SourceRow> {
     val groupLine = Regex("""Группа\s+(\S+).*""",RegexOption.IGNORE_CASE)
     val groupToken = Regex("""(?:\p{L}+-)?\d+[\p{L}\d-]*""")
     val tableHeader = lines.indexOfFirst { line ->
-        line.split('\t').map(::normalized).containsAll(listOf("фамилия","имя","группа"))
+        line.split('\t').map(::columnName).containsAll(listOf("фамилия","имя","группа"))
     }
     val rosterLines = if (tableHeader < 0) lines else lines.drop(tableHeader + 1)
     for (original in rosterLines) {
@@ -126,8 +133,8 @@ private fun wordRows(xml: ByteArray): List<SourceRow> {
             continue
         }
         if ('\t' in original) {
-            val parts = original.split('\t').map(::tidy).dropWhile { it == "№" || it.toIntOrNull() != null }
-            if (parts.firstOrNull()?.let(::normalized) == "фамилия") continue
+            val parts = original.split('\t').map(::tidy).dropWhile { it in listOf("№","No.") || it.toIntOrNull() != null }
+            if (parts.firstOrNull()?.let(::columnName) == "фамилия") continue
             rows.add(SourceRow(parts.getOrNull(0).orEmpty(),parts.getOrNull(1).orEmpty(),
                 parts.getOrNull(2).orEmpty(),text,section,parts.size !in 2..3))
             continue

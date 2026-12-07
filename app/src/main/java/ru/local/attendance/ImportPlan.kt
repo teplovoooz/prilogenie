@@ -1,7 +1,7 @@
-﻿package ru.local.attendance
+package ru.local.attendance
 
 data class SourceRow(val surname: String, val name: String, val group: String, val source: String, val section: Int = 1,
-    val review: Boolean = false, val sourceKey: String = Fan.from(surname,name,group).identityKey) {
+    val review: Boolean = false, val sourceKey: String = Fan.from(surname,name,group).identityKey, val lineNumber: Int? = null) {
     val card = Fan.from(surname,name,group)
 }
 const val SKIP = 0L

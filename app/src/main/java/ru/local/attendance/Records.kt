@@ -93,7 +93,7 @@ abstract class Records {
         planImport(rows, choices, allFans(), snapshot(id).map { it.fanId }.toSet(), matches(id))
     @Transaction open suspend fun applyImport(id: Long, rows: List<SourceRow>, choices: Map<Int,Long>, expected: ImportPlan) {
         val plan = preview(id,rows,choices)
-        require(plan == expected && plan.ready) { "Данные изменились. Проверьте предварительный результат ещё раз." }
+        if (plan != expected || !plan.ready) throw MessageError(R.string.stale_preview)
         val newIds = mutableMapOf<Long,Long>()
         plan.entries.forEach { entry ->
             val target = entry.target ?: return@forEach
@@ -108,7 +108,7 @@ abstract class Records {
         if (p.fanId != 0L) return p.fanId
         val fan = Fan.from(p.surname, p.name, p.groupCode)
         val ids = matchingIds(fan.identityKey)
-        require(ids.size <= 1) { "Выберите нужную карточку из подсказок" }
+        if (ids.size > 1) throw MessageError(R.string.pick_fan)
         return ids.firstOrNull() ?: insertFan(fan)
     }
     @Transaction open suspend fun insert(person: Person): Long = addVisit(Visit(person.eventId, resolve(person)))

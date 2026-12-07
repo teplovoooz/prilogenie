@@ -19,6 +19,10 @@ public final class WordReport {
     }
 
     public static void write(OutputStream output, String title, List<List<String>> people) throws IOException {
+        write(output, title, people, "Количество присутствующих: " + people.size(), new String[]{"№", "Фамилия", "Имя", "Группа"});
+    }
+
+    public static void write(OutputStream output, String title, List<List<String>> people, String total, String[] headers) throws IOException {
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
             entry(zip, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -27,7 +31,7 @@ public final class WordReport {
                 + "<Relationship Id=\"rId1\" Type=\"" + OFFICE + "\" Target=\"word/document.xml\"/></Relationships>");
             zip.putNextEntry(new ZipEntry("word/document.xml"));
             xml(zip, "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
-                + paragraph(title, true) + paragraph("Количество присутствующих: " + people.size(), false)
+                + paragraph(title, true) + paragraph(total, false)
                 + "<w:tbl><w:tblPr><w:tblW w:w=\"9000\" w:type=\"dxa\"/><w:tblBorders>");
             for (String edge : new String[]{"top", "left", "bottom", "right", "insideH", "insideV"}) {
                 xml(zip, "<w:" + edge + " w:val=\"single\" w:sz=\"4\" w:color=\"B4C7BF\"/>");
@@ -35,7 +39,7 @@ public final class WordReport {
             xml(zip, "</w:tblBorders></w:tblPr><w:tblGrid>");
             for (int width : WIDTHS) xml(zip, "<w:gridCol w:w=\"" + width + "\"/>");
             xml(zip, "</w:tblGrid>");
-            row(zip, new String[]{"№", "Фамилия", "Имя", "Группа"}, true);
+            row(zip, headers, true);
             int number = 0;
             for (List<String> person : people) {
                 row(zip, new String[]{String.valueOf(++number), person.get(0), person.get(1), person.get(2)}, false);

@@ -1,4 +1,4 @@
-﻿package ru.local.attendance
+package ru.local.attendance
 
 import android.content.Context
 import androidx.activity.compose.setContent
@@ -8,6 +8,9 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.room.Room
@@ -34,22 +37,57 @@ class TransferTest {
     private fun row(s: String, n: String, g: String) = SourceRow(s,n,g,"$s $n $g")
     private fun see(text: String) = ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun switchLanguageKeepsFanData() = runBlocking {
+        val saved = ui.activity.interfaceLanguage()
+        val before = Fan.from("Синтетический", "Пётр", "ИС-001")
+        val event = db.insert(Event("Товарищеская игра"))
+        db.addVisit(Visit(event, db.insertFan(before)))
+        try {
+            ui.onNodeWithContentDescription(ui.activity.getString(R.string.settings)).performClick()
+            ui.onNodeWithText("English").performClick()
+            see("Settings")
+            ui.onNodeWithText("Done").performClick()
+            see("Create event")
+            ui.activityRule.scenario.recreate()
+            see("Create event")
+            ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
+            see("Товарищеская игра")
+            ui.onNodeWithText("Товарищеская игра").performClick()
+            see("Синтетический Пётр")
+            ui.onNodeWithText("Group ИС-001").assertExists()
+            ui.onNodeWithText("Last name").assertExists()
+            val roster = parseRoster("Last name,First name,Group\nСинтетический,Пётр,ИС-001".byteInputStream())
+            assertEquals(before,roster.single().card)
+            val activity = ui.activity
+            val report = ByteArrayOutputStream()
+            val headers = listOf(R.string.report_number,R.string.last_name,R.string.first_name,R.string.group_label)
+                .map { activity.getString(it) }.toTypedArray()
+            assertEquals(listOf("No.","Last name","First name","Group"),headers.toList())
+            WordReport.write(report,"Товарищеская игра",listOf(listOf(before.surname,before.name,before.groupCode)),
+                activity.getString(R.string.report_total,1),headers)
+            assertEquals(before,parseRoster(report.toByteArray().inputStream()).single().card)
+        } finally {
+            ui.activity.getSharedPreferences("appearance",Context.MODE_PRIVATE).edit().putString("language",saved).commit()
+            ui.activityRule.scenario.recreate()
+        }
+    }
+
     @Test fun selectedColorSurvivesRecreation() {
         fun settings() = ui.onNodeWithContentDescription("Настройки").performClick()
         settings()
         val original = Accent.values().single { option ->
-            ui.onAllNodes(hasText(option.label) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodes(hasText(ui.activity.getString(option.label)) and isSelected()).fetchSemanticsNodes().isNotEmpty()
         }
         val target = if (original == Accent.BLUE) Accent.ORANGE else Accent.BLUE
-        ui.onNodeWithText(target.label).performScrollTo().performClick()
+        ui.onNodeWithText(ui.activity.getString(target.label)).performScrollTo().performClick()
         try {
-            ui.onNodeWithText(target.label).assertIsSelected()
+            ui.onNodeWithText(ui.activity.getString(target.label)).assertIsSelected()
             ui.onNodeWithText("Готово").performClick()
             ui.activityRule.scenario.recreate()
             settings()
-            ui.onNodeWithText(target.label).assertIsSelected()
+            ui.onNodeWithText(ui.activity.getString(target.label)).assertIsSelected()
         } finally {
-            ui.onNodeWithText(original.label).performScrollTo().performClick()
+            ui.onNodeWithText(ui.activity.getString(original.label)).performScrollTo().performClick()
             ui.onNodeWithText("Готово").performClick()
         }
     }
@@ -187,9 +225,11 @@ class TransferTest {
     @Test fun previewOnScreen() = runBlocking {
         val id = db.insert(Event("Тест импорта"))
         val rows = listOf(row("Пример","Ада","001"))
-        ui.runOnUiThread { ui.activity.setContent { AttendanceTheme { _, _ -> ImportPreview(db,id,"Тест импорта",rows,{},{}) } } }
+        ui.runOnUiThread { ui.activity.setContent {
+            Box(Modifier.fillMaxSize()) { AttendanceTheme { _, _ -> ImportPreview(db,id,"Тест импорта",rows,{},{}) } }
+        } }
         try { see("Новых карточек: 1 · Новых отметок: 1") }
-        catch (e: Throwable) { throw AssertionError(ui.onAllNodes(isRoot()).printToString(),e) }
+        catch (e: Throwable) { throw AssertionError(ui.onAllNodes(hasText("",substring=true)).printToString(),e) }
         assertTrue(db.allFans().isEmpty())
         ui.onNodeWithText("Подтвердить импорт").performClick()
         ui.waitUntil { runBlocking { db.snapshot(id).size == 1 } }
@@ -280,10 +320,12 @@ class TransferTest {
         ui.onNode(hasText("Имя") and hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("Леон")
         ui.onNodeWithText("Сохранить").performClick()
         ui.waitUntil { runBlocking { db.snapshot(other).single().name == "Леон" } }
+        ui.waitUntil { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         actions()
         ui.onNodeWithText("Удалить").performClick()
         ui.onNode(hasText("Удалить") and hasAnyAncestor(isDialog())).performClick()
         ui.waitUntil { runBlocking { db.snapshot(first).isEmpty() } }
+        ui.waitUntil { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         assertEquals(known,db.snapshot(other).single().fanId)
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         field("Фамилия").performTextInput("Усл")
