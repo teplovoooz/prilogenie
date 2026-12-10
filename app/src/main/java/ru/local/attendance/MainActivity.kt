@@ -6,7 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,37 +46,97 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setBackgroundDrawableResource(android.R.color.transparent)
         val records = AttendanceDatabase.open(this).records()
         setContent {
             Attendance(records)
         }
     }
+    internal fun applySystemBars(dark: Boolean) {
+        val color = android.graphics.Color.parseColor(if (dark) "#101419" else "#F4FAFF")
+        window.statusBarColor = color
+        window.navigationBarColor = color
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
 }
 
 @Composable
 internal fun Attendance(db: Records) {
-    AttendanceTheme { accent, choose -> AttendanceScreens(db, accent, choose) }
+    AttendanceTheme { dark, setDark ->
+        val events by remember(db) { db.events() }.collectAsState(initial = null)
+        val loaded = events
+        if (loaded == null) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.startup_logo),
+                        contentDescription = null, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(.7f))
+                }
+            }
+        } else AttendanceScreens(db, loaded, dark, setDark)
+    }
 }
 
 @Composable
-private fun AttendanceScreens(db: Records, accent: Accent, choose: (Accent) -> Unit) {
+private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, setDark: (Boolean) -> Unit) {
     val strings = LocalContext.current
-    val context = LocalContext.current
-    val events by remember(db) { db.events() }.collectAsState(initial = emptyList())
-    var selected by rememberSaveable { mutableLongStateOf(0L) }
-    var selectedTitle by rememberSaveable { mutableStateOf("") }
-    var newEvent by rememberSaveable { mutableStateOf(false) }
+    val context = strings
+    val timeline = remember(events) { GameTimeline(events) }
+    val today = GameDay.parse(today())
+    var dayNumber by rememberSaveable { mutableIntStateOf(today.number) }
+    var selectedId by rememberSaveable { mutableLongStateOf(0L) }
+    var requestedId by rememberSaveable { mutableLongStateOf(0L) }
+    var navigation by rememberSaveable { mutableIntStateOf(0) }
+    var draft by rememberSaveable { mutableStateOf(false) }
+    var legacy by rememberSaveable { mutableLongStateOf(0L) }
+    var legacyPicker by rememberSaveable { mutableStateOf(false) }
+    var month by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var directory by rememberSaveable { mutableStateOf(false) }
     var removeEvent by rememberSaveable { mutableLongStateOf(0L) }
     var exportName by rememberSaveable { mutableStateOf(false) }
+    var exportId by rememberSaveable { mutableLongStateOf(0L) }
+    var exportTitle by rememberSaveable { mutableStateOf("") }
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notify: (String) -> Unit = { scope.launch { messages.showSnackbar(it) } }
+    fun open(day: GameDay, id: Long = 0L) {
+        dayNumber = day.number
+        selectedId = id
+        legacy = 0
+        draft = false
+        navigation++
+    }
+    LaunchedEffect(events, requestedId) {
+        events.firstOrNull { it.id == requestedId }?.let {
+            open(GameDay.parse(checkNotNull(it.gameDate)),it.id)
+            requestedId = 0
+        }
+    }
+    suspend fun create(day: GameDay, title: String, person: Person?) {
+        scope.async {
+            try {
+                val event = Event(title, gameDate = day.iso)
+                requestedId = if (person == null) db.insert(event) else db.createWithAttendee(event,person)
+                null
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { e }
+        }.await()?.let { throw it }
+    }
+    val export: (Event) -> Unit = { event ->
+        exportId = event.id
+        exportTitle = event.title
+        exportName = true
+    }
+    val undated = events.filter { it.gameDate == null }
+    val legacyEvent = undated.find { it.id == legacy }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(WordReport.MIME)) { uri ->
         if (uri != null) {
-            val id = selected
-            val title = selectedTitle
+            val id = exportId
+            val title = exportTitle
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
@@ -85,71 +152,91 @@ private fun AttendanceScreens(db: Records, accent: Accent, choose: (Accent) -> U
             }
         }
     }
-    BackHandler(enabled = selected != 0L || directory) { selected = 0L; directory = false }
-    Scaffold(snackbarHost = { SnackbarHost(messages) }) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
+    BackHandler(enabled = directory || legacy != 0L || draft) {
+        directory = false
+        legacy = 0
+        draft = false
+    }
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(messages) }) { insets ->
+        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 12.dp)) {
             if (directory) FanDirectory(db) { directory = false }
-            else if (selected == 0L) {
-                Spacer(Modifier.height(24.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(strings.getString(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+                        Text(strings.getString(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
                         Text("developed by teplovoooz", style = MaterialTheme.typography.bodySmall)
                     }
                     IconButton(onClick = { settings = true }) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = strings.getString(R.string.settings))
                     }
                 }
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { newEvent = true }) { Text(strings.getString(R.string.create_event)) }
-                    OutlinedButton(onClick = { directory = true }) { Text(strings.getString(R.string.directory)) }
-                }
-                BackupMenu(db,notify)
-                Spacer(Modifier.height(20.dp))
-                Text(strings.getString(R.string.events), style = MaterialTheme.typography.titleLarge)
-                if (events.isEmpty()) Text(strings.getString(R.string.empty_events), modifier = Modifier.padding(vertical = 12.dp))
-                LazyColumn {
-                    items(events, key = { it.id }) { event ->
-                        ListItem(headlineContent = { Text(event.title) }, supportingContent = {
-                            Text(event.gameDate?.let(::displayDate) ?: strings.getString(R.string.date_unspecified))
-                        }, trailingContent = {
-                            TextButton(onClick = { removeEvent = event.id }, modifier = Modifier.testTag("delete-event-${event.id}")) { Text(strings.getString(R.string.delete)) }
-                        }, modifier = Modifier.clickable {
-                            selectedTitle = event.title
-                            selected = event.id
-                        })
-                        HorizontalDivider()
-                    }
-                }
-            } else key(selected) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { selected = 0L }) { Text(strings.getString(R.string.back)) }
-                    ImportList(db,selected,selectedTitle,notify)
-                    TextButton(onClick = { exportName = true }) { Text(strings.getString(R.string.export_word)) }
+                    TextButton(onClick = { directory = true }) { Text(strings.getString(R.string.directory)) }
+                    BackupMenu(db,notify)
+                    TextButton(onClick = { month = true }) { Text(strings.getString(R.string.month)) }
+                    TextButton(onClick = { open(today) }) { Text(strings.getString(R.string.today)) }
                 }
-                EventScreen(db, selected, selectedTitle, notify)
+                key(timeline, navigation) {
+                    val pager = rememberPagerState(initialPage = timeline.index(GameDay(dayNumber),selectedId)) { timeline.size }
+                    val current = timeline.page(pager.currentPage)
+                    LaunchedEffect(pager) {
+                        snapshotFlow { pager.settledPage }.drop(1).collect { index ->
+                            val page = timeline.page(index)
+                            dayNumber = page.day.number
+                            selectedId = page.event?.id ?: 0
+                        }
+                    }
+                    WeekStrip(current.day,timeline) { open(it) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(displayDate(current.day.iso), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        if (undated.isNotEmpty())
+                            TextButton(onClick = { legacyPicker = true }) { Text(strings.getString(R.string.no_date)) }
+                        if (legacyEvent == null && current.event != null && !draft)
+                            TextButton(onClick = { draft = true }) { Text(strings.getString(R.string.add_another_game)) }
+                    }
+                    when {
+                        legacyEvent != null -> {
+                            TextButton(onClick = { legacy = 0 }) { Text(strings.getString(R.string.back)) }
+                            key(legacyEvent.id) { GameCard(db,legacyEvent,notify,export,{ removeEvent = it.id }) }
+                        }
+                        draft -> key(current.day) {
+                            DraftCard(db, false, notify, { draft = false }) { title, person ->
+                                create(current.day,title,person)
+                            }
+                        }
+                        else -> HorizontalPager(pager, Modifier.weight(1f).testTag("game-pager"),
+                            verticalAlignment = Alignment.Top,
+                            key = { index -> timeline.page(index).let { it.event?.id?.let { id -> "game-$id" } ?: "day-${it.day.number}" } }) { index ->
+                            val page = remember(timeline,index) { timeline.page(index) }
+                            val game = page.event
+                            if (game == null) DraftCard(db, true, notify) { title, person -> create(page.day,title,person) }
+                            else GameCard(db,game,notify,export,{ removeEvent = it.id })
+                        }
+                    }
+                }
             }
         }
     }
-    if (settings) AppearanceDialog(accent, choose) { settings = false }
+    if (settings) AppearanceDialog(dark, setDark) { settings = false }
+    if (month) MonthDialog(GameDay(dayNumber),timeline,{ month = false }) { day, id ->
+        month = false
+        open(day,id)
+    }
+    if (legacyPicker) AlertDialog(onDismissRequest = { legacyPicker = false },
+        title = { Text(strings.getString(R.string.undated_games)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                undated.forEach { event ->
+                    TextButton(onClick = { legacyPicker = false; legacy = event.id; draft = false }) { Text(event.title) }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { legacyPicker = false }) { Text(strings.getString(R.string.done)) } })
     events.find { it.id == removeEvent }?.let { event ->
         DeleteDialog(strings.getString(R.string.delete_event_question), strings.getString(R.string.delete_event_info, event.title),
             { removeEvent = 0 }) { db.deleteEvent(event) }
     }
-    if (newEvent) NewEventDialog({ newEvent = false }) { title, date ->
-        newEvent = false
-        scope.launch {
-            try {
-                val id = db.insert(Event(title, gameDate = date))
-                selectedTitle = title
-                selected = id
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { notify(strings.getString(R.string.create_event_failed)) }
-        }
-    }
-    if (exportName) NameDialog(strings.getString(R.string.export_word), strings.getString(R.string.filename), selectedTitle.replace(Regex("""[/\\]"""), "_"),
+    if (exportName) NameDialog(strings.getString(R.string.export_word), strings.getString(R.string.filename), exportTitle.replace(Regex("""[/\\]"""), "_"),
         strings.getString(R.string.choose_folder), { exportName = false }) { value ->
         exportName = false
         try { save.launch(WordReport.filename(value)) }
@@ -158,28 +245,73 @@ private fun AttendanceScreens(db: Records, accent: Accent, choose: (Accent) -> U
 }
 
 @Composable
-private fun NewEventDialog(close: () -> Unit, submit: (String, String) -> Unit) {
+private fun GameCard(db: Records, event: Event, notify: (String) -> Unit, export: (Event) -> Unit, remove: (Event) -> Unit) {
     val strings = LocalContext.current
-    var title by rememberSaveable { mutableStateOf("") }
-    val current = rememberSaveable { today() }
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val date = chosen ?: dateFromTitle(title, current.take(4)) ?: current
-    val context = LocalContext.current
-    AlertDialog(onDismissRequest = close, title = { Text(strings.getString(R.string.new_event)) }, text = {
-        Column {
-            OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(strings.getString(R.string.title_label)) })
-            TextButton(onClick = {
-                val (year, month, day) = date.split('-').map { it.toInt() }
-                android.app.DatePickerDialog(context, { _, y, m, d ->
-                    val picked = "%04d-%02d-%02d".format(java.util.Locale.ROOT, y, m + 1, d)
-                    title = titleWithGameDate(title, picked)
-                    chosen = picked
-                }, year, month - 1, day).show()
-            }) { Text(strings.getString(R.string.game_date, displayDate(date))) }
+    var expanded by rememberSaveable(event.id) { mutableStateOf(true) }
+    val size = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
+    Card(size.padding(bottom = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        ListItem(
+            headlineContent = { Text(event.title, style = MaterialTheme.typography.titleLarge) },
+            trailingContent = {
+                Text(if (expanded) "−" else "+", Modifier.padding(8.dp))
+            },
+            modifier = Modifier.clickable(onClickLabel = strings.getString(if (expanded) R.string.collapse_game else R.string.expand_game)) {
+                expanded = !expanded
+            }
+        )
+        if (expanded) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                ImportList(db,event.id,event.title,notify)
+                TextButton(onClick = { export(event) }) { Text(strings.getString(R.string.export_word)) }
+                TextButton(onClick = { remove(event) }, modifier = Modifier.testTag("delete-event-${event.id}")) {
+                    Text(strings.getString(R.string.delete_game))
+                }
+            }
+            Box(Modifier.weight(1f).padding(horizontal = 10.dp)) { EventScreen(db,event.id,notify) }
         }
-    }, confirmButton = {
-        TextButton(onClick = { submit(title.trim(), date) }, enabled = title.isNotBlank()) { Text(strings.getString(R.string.create)) }
-    }, dismissButton = { TextButton(onClick = close) { Text(strings.getString(R.string.cancel)) } })
+    }
+}
+
+@Composable
+private fun DraftCard(db: Records, emptyDay: Boolean, notify: (String) -> Unit, cancel: (() -> Unit)? = null,
+    save: suspend (String, Person?) -> Unit) {
+    val strings = LocalContext.current
+    val fans by remember(db) { db.fans() }.collectAsState(initial = emptyList())
+    var title by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    suspend fun commit(person: Person?) {
+        if (busy) return
+        busy = true
+        try { save(title.trim(), person) }
+        finally { busy = false }
+    }
+    Card(Modifier.fillMaxSize().padding(bottom = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text(strings.getString(if (emptyDay) R.string.empty_day else R.string.new_event),
+                    style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(title,{ title = it },Modifier.fillMaxWidth(),singleLine = true,
+                    readOnly = busy,label = { Text(strings.getString(R.string.title_label)) })
+                Row {
+                    TextButton(enabled = title.isNotBlank() && !busy, onClick = {
+                        scope.launch {
+                            try { commit(null) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { notify(strings.getString(R.string.create_event_failed)) }
+                        }
+                    }) { Text(strings.getString(R.string.save_title)) }
+                    if (cancel != null) TextButton(onClick = cancel, enabled = !busy) { Text(strings.getString(R.string.cancel)) }
+                }
+                PersonForm(fans,notify,canSave = title.isNotBlank() && !busy) { surname, name, group, fan ->
+                    commit(Person(0,surname,name,group,fanId = fan))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -195,18 +327,16 @@ private fun NameDialog(title: String, label: String, initial: String, confirm: S
 }
 
 @Composable
-private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -> Unit) {
+private fun EventScreen(db: Records, id: Long, notify: (String) -> Unit) {
     val strings = LocalContext.current
     val people by remember(db, id) { db.people(id) }.collectAsState(initial = emptyList())
     val fans by remember(db) { db.fans() }.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var edit by rememberSaveable { mutableLongStateOf(0L) }
     var remove by rememberSaveable { mutableLongStateOf(0L) }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp),
+    LazyColumn(Modifier.testTag("attendees"), verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(12.dp))
             PersonForm(fans, notify) { surname, name, group, fan ->
                 if (db.insert(Person(id, surname, name, group, fanId = fan)) == -1L)
                     notify(strings.getString(R.string.fan_already_marked))
@@ -252,7 +382,7 @@ private fun EventScreen(db: Records, id: Long, title: String, notify: (String) -
 }
 
 @Composable
-private fun PersonForm(fans: List<Fan>, notify: (String) -> Unit,
+private fun PersonForm(fans: List<Fan>, notify: (String) -> Unit, canSave: Boolean = true,
     save: suspend (String, String, String, Long) -> Unit) {
     val strings = LocalContext.current
     var surname by rememberSaveable { mutableStateOf("") }
@@ -261,7 +391,7 @@ private fun PersonForm(fans: List<Fan>, notify: (String) -> Unit,
     var busy by remember { mutableStateOf(false) }
     var selectedFan by rememberSaveable { mutableLongStateOf(0L) }
     var active by rememberSaveable { mutableIntStateOf(-1) }
-    val valid = surname.isNotBlank() && name.isNotBlank() && !busy
+    val valid = canSave && surname.isNotBlank() && name.isNotBlank() && !busy
     val first = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()

@@ -9,13 +9,6 @@ private fun formatter(pattern: String) = SimpleDateFormat(pattern, Locale.ROOT).
 internal fun today() = formatter("yyyy-MM-dd").format(Date())
 internal fun displayDate(iso: String) = iso.split('-').reversed().joinToString(".")
 
-internal fun titleWithGameDate(title: String, iso: String): String {
-    val formatted = displayDate(iso)
-    val existing = dateInTitle.findAll(title).firstOrNull { dateFromTitle(it.value, iso.take(4)) != null }
-    if (existing != null) return title.replaceRange(existing.range, formatted)
-    return listOf(title.trimEnd(), formatted).filter { it.isNotBlank() }.joinToString(" ")
-}
-
 internal fun dateFromTitle(title: String, defaultYear: String): String? {
     val match = dateInTitle.find(title) ?: return null
     val (day, month, year) = match.destructured

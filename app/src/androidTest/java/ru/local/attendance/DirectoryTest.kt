@@ -20,14 +20,14 @@ class DirectoryTest {
         val unique = UUID.randomUUID().toString()
         val card = Fan.from("Тест-$unique","Лев","001")
         val fanId = db.addFan(card)
-        val first = Event("Матч A $unique", gameDate = "9999-12-30")
-        val second = Event("Матч Б $unique", gameDate = "9999-12-31")
+        val first = Event("Матч A $unique", gameDate = today())
+        val second = Event("Матч Б $unique", gameDate = today())
         val firstId = db.insert(first)
         val secondId = db.insert(second)
         try {
             db.addVisit(Visit(firstId,fanId))
             db.addVisit(Visit(secondId,fanId))
-            ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+            ui.onNodeWithText("Сегодня").performClick()
             ui.waitUntil(10000) { ui.onAllNodesWithTag("delete-event-$secondId").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithTag("delete-event-$secondId").performClick()
             ui.onNodeWithText("Отмена").performClick()

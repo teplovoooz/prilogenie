@@ -1,12 +1,10 @@
 package ru.local.attendance
 
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,38 +13,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-internal enum class Accent(val label: Int, val ink: Color, val tint: Color) {
-    GREEN(R.string.green, Color(0xFF17624C), Color(0xFFDAEFE5)),
-    PURPLE(R.string.purple, Color(0xFF6750A4), Color(0xFFEADDFF)),
-    BLUE(R.string.blue, Color(0xFF245A9B), Color(0xFFD8E8FF)),
-    TEAL(R.string.teal, Color(0xFF00676D), Color(0xFFC0EFF0)),
-    BURGUNDY(R.string.burgundy, Color(0xFF872C46), Color(0xFFFFD9E1)),
-    PINK(R.string.pink, Color(0xFF963A72), Color(0xFFFFD8EB)),
-    ORANGE(R.string.orange, Color(0xFF984700), Color(0xFFFFDFC7)),
-    GRAPHITE(R.string.graphite, Color(0xFF49535D), Color(0xFFE0E6EC));
+private val light = lightColorScheme(
+    primary = Color(0xFF00599F), onPrimary = Color.White,
+    primaryContainer = Color(0xFFCDE7FF), onPrimaryContainer = Color(0xFF00305A),
+    secondary = Color(0xFF315D80), secondaryContainer = Color(0xFFD8EAFA),
+    onSecondaryContainer = Color(0xFF10324F), tertiary = Color(0xFF00599F),
+    background = Color(0xFFF4FAFF), surface = Color.White, surfaceTint = Color(0xFF00599F),
+    surfaceVariant = Color(0xFFDFEAF4), onSurfaceVariant = Color(0xFF394957)
+)
+private val dark = darkColorScheme(
+    primary = Color(0xFF9DCCFF), onPrimary = Color(0xFF002D54),
+    primaryContainer = Color(0xFF004778), onPrimaryContainer = Color(0xFFD3E8FF),
+    secondary = Color(0xFFADD1F4), secondaryContainer = Color(0xFF203D58),
+    onSecondaryContainer = Color(0xFFD2E7FC), tertiary = Color(0xFF9DCCFF),
+    background = Color(0xFF101419), surface = Color(0xFF151B22), surfaceTint = Color(0xFF9DCCFF),
+    surfaceVariant = Color(0xFF242F3B), onSurfaceVariant = Color(0xFFC2CFDE)
+)
 
-    val scheme = lightColorScheme(primary = ink, onPrimary = Color.White, primaryContainer = tint,
-        onPrimaryContainer = ink, secondary = ink, secondaryContainer = tint, onSecondaryContainer = ink,
-        surfaceTint = ink, background = Color(0xFFFAFCFA))
-}
+internal fun Context.appearancePreferences() = getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
 @Composable
-internal fun AttendanceTheme(content: @Composable (Accent, (Accent) -> Unit) -> Unit) {
+internal fun AttendanceTheme(content: @Composable (Boolean, (Boolean) -> Unit) -> Unit) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("appearance", Context.MODE_PRIVATE) }
-    var accent by remember(prefs) { mutableStateOf(Accent.values().find { it.name == prefs.getString("accent", null) } ?: Accent.GREEN) }
-    MaterialTheme(colorScheme = accent.scheme) {
-        content(accent) { chosen ->
-            accent = chosen
-            prefs.edit().putString("accent", chosen.name).apply()
+    val prefs = remember(context) { context.appearancePreferences() }
+    var darkMode by remember(prefs) { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
+    SideEffect {
+        (context as? MainActivity)?.applySystemBars(darkMode)
+    }
+    MaterialTheme(colorScheme = if (darkMode) dark else light) {
+        content(darkMode) { enabled ->
+            darkMode = enabled
+            prefs.edit().putBoolean("dark_theme", enabled).apply()
         }
     }
 }
 
 @Composable
-internal fun AppearanceDialog(accent: Accent, choose: (Accent) -> Unit, close: () -> Unit) {
+internal fun AppearanceDialog(darkMode: Boolean, setDark: (Boolean) -> Unit, close: () -> Unit) {
     val strings = LocalContext.current
     AlertDialog(onDismissRequest = close, title = { Text(strings.getString(R.string.settings)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -57,7 +64,7 @@ internal fun AppearanceDialog(accent: Accent, choose: (Accent) -> Unit, close: (
                     Row(Modifier.weight(1f).heightIn(min = 48.dp)
                         .selectable(selected, role = Role.RadioButton, onClick = {
                             if (!selected) {
-                                strings.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("language", code).apply()
+                                strings.appearancePreferences().edit().putString("language", code).apply()
                                 val activity = generateSequence(strings) { (it as? android.content.ContextWrapper)?.baseContext }
                                     .filterIsInstance<MainActivity>().first()
                                 activity.recreate()
@@ -68,17 +75,10 @@ internal fun AppearanceDialog(accent: Accent, choose: (Accent) -> Unit, close: (
                     }
                 }
             }
-            Text(strings.getString(R.string.appearance_color), style = MaterialTheme.typography.titleMedium)
-            Column(Modifier.selectableGroup()) {
-                Accent.values().forEach { option ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .selectable(selected = option == accent, role = Role.RadioButton, onClick = { choose(option) }),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(24.dp).background(option.ink, CircleShape))
-                        Text(strings.getString(option.label), Modifier.weight(1f))
-                        RadioButton(selected = option == accent, onClick = null)
-                    }
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val label = strings.getString(R.string.dark_theme)
+                Text(label, Modifier.weight(1f))
+                Switch(darkMode, setDark, modifier = Modifier.semantics { contentDescription = label })
             }
         }
     }, confirmButton = { TextButton(onClick = close) { Text(strings.getString(R.string.done)) } })

@@ -33,26 +33,28 @@ class TransferTest {
     @Before fun setup() {
         database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),AttendanceDatabase::class.java).build()
     }
-    @After fun close() { database.close() }
+    @After fun close() {
+        ui.activityRule.scenario.close()
+        database.close()
+    }
     private fun row(s: String, n: String, g: String) = SourceRow(s,n,g,"$s $n $g")
     private fun see(text: String) = ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun switchLanguageKeepsFanData() = runBlocking {
         val saved = ui.activity.interfaceLanguage()
         val before = Fan.from("Синтетический", "Пётр", "ИС-001")
-        val event = db.insert(Event("Товарищеская игра"))
+        val event = db.insert(Event("Товарищеская игра", gameDate = today()))
         db.addVisit(Visit(event, db.insertFan(before)))
         try {
             ui.onNodeWithContentDescription(ui.activity.getString(R.string.settings)).performClick()
             ui.onNodeWithText("English").performClick()
             see("Settings")
             ui.onNodeWithText("Done").performClick()
-            see("Create event")
+            see("Today")
             ui.activityRule.scenario.recreate()
-            see("Create event")
+            see("Today")
             ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
             see("Товарищеская игра")
-            ui.onNodeWithText("Товарищеская игра").performClick()
             see("Синтетический Пётр")
             ui.onNodeWithText("Group ИС-001").assertExists()
             ui.onNodeWithText("Last name").assertExists()
@@ -72,50 +74,60 @@ class TransferTest {
         }
     }
 
-    @Test fun selectedColorSurvivesRecreation() {
-        fun settings() = ui.onNodeWithContentDescription("Настройки").performClick()
-        settings()
-        val original = Accent.values().single { option ->
-            ui.onAllNodes(hasText(ui.activity.getString(option.label)) and isSelected()).fetchSemanticsNodes().isNotEmpty()
-        }
-        val target = if (original == Accent.BLUE) Accent.ORANGE else Accent.BLUE
-        ui.onNodeWithText(ui.activity.getString(target.label)).performScrollTo().performClick()
+    @Test fun darkThemeSurvivesRecreation() {
+        val prefs = ui.activity.appearancePreferences()
+        val previous = prefs.getBoolean("dark_theme",false)
+        val label = ui.activity.getString(R.string.dark_theme)
+        fun settings() = ui.onNodeWithContentDescription(ui.activity.getString(R.string.settings)).performClick()
         try {
-            ui.onNodeWithText(ui.activity.getString(target.label)).assertIsSelected()
-            ui.onNodeWithText("Готово").performClick()
+            settings()
+            ui.onNodeWithContentDescription(label).performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.done)).performClick()
             ui.activityRule.scenario.recreate()
             settings()
-            ui.onNodeWithText(ui.activity.getString(target.label)).assertIsSelected()
+            val toggle = ui.onNodeWithContentDescription(label)
+            if (previous) toggle.assertIsOff() else toggle.assertIsOn()
+            assertEquals(!previous,prefs.getBoolean("dark_theme",false))
         } finally {
-            ui.onNodeWithText(ui.activity.getString(original.label)).performScrollTo().performClick()
-            ui.onNodeWithText("Готово").performClick()
+            prefs.edit().putBoolean("dark_theme",previous).commit()
+            ui.activityRule.scenario.recreate()
         }
     }
 
-    @Test fun calendarInsertsDateIntoTitle() = runBlocking {
-        assertEquals("Матч 05.01.2027", titleWithGameDate("Матч", "2027-01-05"))
-        assertEquals("Матч 05.01.2027 (финал)", titleWithGameDate("Матч 31.12.2026 (финал)", "2027-01-05"))
+    @Test fun todayDraftMonthAndSameDaySwipe() = runBlocking<Unit> {
+        val today = GameDay.parse(today())
+        val tomorrow = today.plus(1)
+        db.insert(Event("Игра завтра",gameDate = tomorrow.iso))
         ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
-        val create = ui.onNodeWithText("Создать мероприятие")
-        val copies = ui.onNodeWithText("Копии")
-        assertTrue(copies.fetchSemanticsNode().boundsInRoot.top >= create.fetchSemanticsNode().boundsInRoot.bottom)
-        create.performClick()
-        val device = androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
-        val confirm = androidx.test.uiautomator.By.res("android", "button1")
-        fun pick() {
-            ui.onNodeWithText("Дата игры · ", substring = true).performClick()
-            requireNotNull(device.wait(androidx.test.uiautomator.Until.findObject(confirm),5000)).click()
-        }
-        pick()
-        val date = displayDate(today())
-        val field = ui.onNode(hasText("Название") and hasSetTextAction())
-        field.assert(hasText(date))
-        field.performTextReplacement("Финал $date")
-        pick()
-        field.assert(hasText("Финал $date"))
-        ui.onNodeWithText("Создать").performClick()
-        ui.waitUntil { runBlocking { db.allEvents().singleOrNull()?.title == "Финал $date" } }
-        assertEquals(today(),db.allEvents().single().gameDate)
+        see("В этот день мероприятий нет")
+        assertEquals(1,db.allEvents().size)
+        ui.onNodeWithText("Название").performTextInput("Первая сегодня")
+        ui.onNodeWithText("Фамилия").performTextInput("Тестов")
+        ui.onNodeWithText("Имя").performTextInput("Илья")
+        ui.onNodeWithText("Добавить").performScrollTo().performClick()
+        see("Первая сегодня")
+        val created = db.allEvents().single { it.gameDate == today.iso }
+        assertEquals("Тестов",db.snapshot(created.id).single().surname)
+        ui.onNodeWithText("Ещё игра").performClick()
+        ui.onNodeWithText("Название").performTextInput("Вторая сегодня")
+        ui.onNodeWithText("Сохранить название").performClick()
+        see("Вторая сегодня")
+        assertEquals(2,db.allEvents().count { it.gameDate == today.iso })
+        ui.onNodeWithTag("game-pager").performTouchInput { swipeLeft() }
+        ui.onNodeWithText("Первая сегодня").assertIsDisplayed()
+        ui.onNodeWithTag("game-pager").performTouchInput { swipeLeft() }
+        ui.onNodeWithText("Игра завтра").assertIsDisplayed()
+        ui.onNodeWithText("Сегодня").performClick()
+        ui.onNodeWithText("Вторая сегодня").assertIsDisplayed()
+        ui.onNodeWithText("Месяц").performClick()
+        val game = "${displayDate(tomorrow.iso)} · Игра завтра"
+        if (today.monthStart != tomorrow.monthStart) ui.onNodeWithContentDescription("Следующий месяц").performClick()
+        ui.onNodeWithText(game).performScrollTo().performClick()
+        ui.onNodeWithText("Игра завтра").assertIsDisplayed()
+        ui.onNodeWithText("Игра завтра").performClick()
+        ui.onNodeWithText("Фамилия").assertDoesNotExist()
+        ui.onNodeWithText("Игра завтра").performClick()
+        ui.onNodeWithText("Фамилия").assertExists()
     }
 
     @Test fun csvWordAndConflictChoices() = runBlocking {
@@ -252,13 +264,12 @@ class TransferTest {
                 }
             }
         }
-        val id = db.insert(Event("Тест файла",gameDate="2026-04-03"))
+        val id = db.insert(Event("Тест файла",gameDate=today()))
         try {
             ui.runOnUiThread { ui.activity.setContent {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { Attendance(db) }
             } }
             see("Тест файла")
-            ui.onNodeWithText("Тест файла").performClick()
             ui.onNodeWithText("Импорт списка").performClick()
             see("Новых карточек: 1 · Новых отметок: 1")
             ui.onNodeWithText("Подтвердить импорт").performClick()
@@ -266,8 +277,7 @@ class TransferTest {
             ui.onNodeWithText("Импорт списка").performClick()
             see("Уже отмечен на этой игре")
             ui.onNodeWithText("Подтвердить импорт").performClick()
-            see("Назад")
-            ui.onNodeWithText("Назад").performClick()
+            see("Копии")
             pickerFile = copy
             fun action(text: String) {
                 ui.onNodeWithText("Копии").performClick()
@@ -289,51 +299,57 @@ class TransferTest {
     }
 
     @Test fun formHistoryCorrectionAndRemoval() = runBlocking {
-        val first = db.insert(Event("Первая игра",gameDate="2026-01-02"))
+        val first = db.insert(Event("Первая игра",gameDate=today()))
         val other = db.insert(Event("Вторая игра",gameDate="2026-01-03"))
         val known = db.insertFan(Fan.from("Условный","Лев","ГР-001"))
         db.addVisit(Visit(other,known))
         ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
         see("developed by teplovoooz")
-        ui.onNodeWithText("Первая игра").performClick()
         fun field(label: String) = ui.onNode(hasText(label) and hasSetTextAction())
         for ((key,value) in listOf("Фамилия" to "лОв","Имя" to "лЕ","Группа" to "001")) {
             field(key).performClick()
             field(key).performTextReplacement(value)
             see("Условный Лев · ГР-001")
-            ui.onNodeWithText("Условный Лев · ГР-001").performClick()
+            ui.onNodeWithText("Условный Лев · ГР-001")
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         }
-        ui.onNodeWithText("Добавить").performClick()
-        ui.waitUntil { runBlocking { db.snapshot(first).size == 1 } }
+        ui.onNodeWithText("Добавить").performScrollTo().performClick()
+        ui.waitUntil(10000) { runBlocking { db.snapshot(first).size == 1 } }
+        assertEquals(known,db.snapshot(first).single().fanId)
         fun actions() {
             ui.runOnIdle {
                 val activity = ui.activity
                 activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                     .hideSoftInputFromWindow(activity.window.decorView.windowToken,0)
             }
-            ui.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+            ui.onNodeWithTag("attendees").performScrollToIndex(2)
             ui.onNodeWithText("Действия").performClick()
         }
         actions()
-        ui.onNodeWithText("Исправить данные болельщика").performClick()
-        see("Посещено игр: 2")
+        ui.onNodeWithText("Исправить данные болельщика")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        try { see("Посещено игр: 2") }
+        catch (e: Throwable) {
+            throw AssertionError(ui.onAllNodes(hasText("", substring = true)).printToString(0),e)
+        }
         ui.onNode(hasText("Имя") and hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("Леон")
         ui.onNodeWithText("Сохранить").performClick()
         ui.waitUntil { runBlocking { db.snapshot(other).single().name == "Леон" } }
         ui.waitUntil { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         actions()
-        ui.onNodeWithText("Удалить").performClick()
+        ui.onNodeWithText("Удалить")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         ui.onNode(hasText("Удалить") and hasAnyAncestor(isDialog())).performClick()
         ui.waitUntil { runBlocking { db.snapshot(first).isEmpty() } }
         ui.waitUntil { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         assertEquals(known,db.snapshot(other).single().fanId)
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        ui.onNodeWithTag("attendees").performScrollToIndex(0)
         field("Фамилия").performTextInput("Усл")
         see("Условный Леон · ГР-001")
         field("Фамилия").performTextReplacement("Другой")
         field("Имя").performTextInput("Ян")
-        ui.onNodeWithText("Добавить").performClick()
-        ui.waitUntil { runBlocking { db.snapshot(first).size == 1 } }
+        ui.onNodeWithText("Добавить").performScrollTo().performClick()
+        ui.waitUntil(10000) { runBlocking { db.snapshot(first).size == 1 } }
         assertEquals("",db.snapshot(first).single().groupCode)
         assertEquals("Другой",db.snapshot(first).single().surname)
     }

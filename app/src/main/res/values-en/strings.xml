@@ -60,7 +60,7 @@
     <string name="file_unavailable">File unavailable</string>
     <string name="word_saved">Word document saved</string>
     <string name="save_failed">Could not save file: %1$s</string>
-    <string name="app_name">Attendance</string>
+    <string name="app_name">Attendance TSU</string>
     <string name="settings">Settings</string>
     <string name="create_event">Create event</string>
     <string name="directory">Directory</string>
@@ -88,17 +88,8 @@
     <string name="remove_failed">Could not remove attendee</string>
     <string name="attendee_save_failed">Could not save attendee</string>
     <string name="add">Add</string>
-    <string name="appearance_color">App color</string>
     <string name="done">Done</string>
     <string name="language">Language</string>
-    <string name="green">Green</string>
-    <string name="purple">Purple</string>
-    <string name="blue">Blue</string>
-    <string name="teal">Teal</string>
-    <string name="burgundy">Burgundy</string>
-    <string name="pink">Pink</string>
-    <string name="orange">Orange</string>
-    <string name="graphite">Graphite</string>
     <string name="report_total">Number present: %1$d</string>
     <string name="report_number">No.</string>
     <string name="stale_preview">The data changed. Review the preview again.</string>
@@ -110,4 +101,17 @@
     <string name="csv_unclosed">Unclosed quotation marks in CSV</string>
     <string name="csv_headers">The CSV must contain Last name, First name and Group columns</string>
     <string name="csv_row">Row %1$d: %2$s</string>
+    <string name="empty_day">No events on this day</string>
+    <string name="today">Today</string>
+    <string name="month">Month</string>
+    <string name="calendar_day">%1$s. Events: %2$d</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="add_another_game">Add another game</string>
+    <string name="undated_games">Undated events</string>
+    <string name="collapse_game">Collapse event</string>
+    <string name="expand_game">Expand event</string>
+    <string name="save_title">Save title</string>
+    <string name="dark_theme">Dark theme</string>
+    <string name="delete_game">Delete game</string>
 </resources>

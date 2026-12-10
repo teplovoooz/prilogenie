@@ -60,7 +60,7 @@
     <string name="file_unavailable">Файл недоступен</string>
     <string name="word_saved">Файл Word сохранён</string>
     <string name="save_failed">Не удалось сохранить файл: %1$s</string>
-    <string name="app_name">Посещаемость</string>
+    <string name="app_name">Attendance TSU</string>
     <string name="settings">Настройки</string>
     <string name="create_event">Создать мероприятие</string>
     <string name="directory">База</string>
@@ -88,17 +88,8 @@
     <string name="remove_failed">Не удалось удалить участника</string>
     <string name="attendee_save_failed">Не удалось сохранить участника</string>
     <string name="add">Добавить</string>
-    <string name="appearance_color">Цвет приложения</string>
     <string name="done">Готово</string>
     <string name="language">Язык</string>
-    <string name="green">Зелёный</string>
-    <string name="purple">Фиолетовый</string>
-    <string name="blue">Синий</string>
-    <string name="teal">Бирюзовый</string>
-    <string name="burgundy">Бордовый</string>
-    <string name="pink">Розовый</string>
-    <string name="orange">Оранжевый</string>
-    <string name="graphite">Графитовый</string>
     <string name="report_total">Количество присутствующих: %1$d</string>
     <string name="report_number">№</string>
     <string name="stale_preview">Данные изменились. Проверьте предварительный результат ещё раз.</string>
@@ -110,4 +101,17 @@
     <string name="csv_unclosed">Незакрытые кавычки CSV</string>
     <string name="csv_headers">CSV должен содержать колонки Фамилия, Имя, Группа</string>
     <string name="csv_row">Строка %1$d: %2$s</string>
+    <string name="empty_day">В этот день мероприятий нет</string>
+    <string name="today">Сегодня</string>
+    <string name="month">Месяц</string>
+    <string name="calendar_day">%1$s. Мероприятий: %2$d</string>
+    <string name="previous_month">Предыдущий месяц</string>
+    <string name="next_month">Следующий месяц</string>
+    <string name="add_another_game">Ещё игра</string>
+    <string name="undated_games">Мероприятия без даты</string>
+    <string name="collapse_game">Свернуть мероприятие</string>
+    <string name="expand_game">Развернуть мероприятие</string>
+    <string name="save_title">Сохранить название</string>
+    <string name="dark_theme">Тёмная тема</string>
+    <string name="delete_game">Удалить игру</string>
 </resources>

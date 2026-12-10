@@ -112,6 +112,11 @@ abstract class Records {
         return ids.firstOrNull() ?: insertFan(fan)
     }
     @Transaction open suspend fun insert(person: Person): Long = addVisit(Visit(person.eventId, resolve(person)))
+    @Transaction open suspend fun createWithAttendee(event: Event, attendee: Person): Long {
+        val id = insert(event)
+        check(insert(attendee.copy(eventId = id)) != -1L)
+        return id
+    }
     suspend fun delete(person: Person) = deleteVisit(person.id)
 }
 

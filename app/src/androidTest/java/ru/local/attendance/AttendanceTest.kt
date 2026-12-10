@@ -27,9 +27,10 @@ class AttendanceTest {
         fun see(text: String) {
             ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
         }
-        ui.onNodeWithText("Создать мероприятие").performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Сегодня").fetchSemanticsNodes().isNotEmpty() }
+        if (ui.onAllNodesWithText("Ещё игра").fetchSemanticsNodes().isNotEmpty()) ui.onNodeWithText("Ещё игра").performClick()
         ui.onNodeWithText("Название").performTextInput(eventName)
-        ui.onNodeWithText("Создать").performClick()
+        ui.onNodeWithText("Сохранить название").performClick()
         see("Фамилия")
         ui.onNodeWithText("Фамилия").performTextInput("Ёлкина")
         ui.onNodeWithText("Имя").performTextInput("Алёна")
@@ -51,10 +52,8 @@ class AttendanceTest {
         ui.onNode(hasText("001") and hasSetTextAction()).performTextReplacement("ИС-24")
         ui.onNodeWithText("Сохранить").performClick()
         see("Группа ИС-24")
-        ui.onNodeWithText("Назад").performClick()
         ui.activityRule.scenario.recreate()
         see(eventName)
-        ui.onNodeWithText(eventName).performClick()
         see("Ёлкина Алёна")
         ui.onNodeWithText("Группа ИС-24").assertExists()
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -67,10 +66,8 @@ class AttendanceTest {
     @Test fun listAfterProcessRestart() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("attendance-test", Context.MODE_PRIVATE)
-        val title = prefs.getString("event", null)
-        org.junit.Assume.assumeTrue(title != null)
-        ui.waitUntil(10000) { ui.onAllNodesWithText(title!!).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText(title!!).performClick()
+        val title = prefs.getString("event", null) ?: return
+        ui.waitUntil(10000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         ui.waitUntil(10000) { ui.onAllNodesWithText("Ёлкина Алёна").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Группа ИС-24").assertExists()
         val filename = InstrumentationRegistry.getArguments().getString("exportFile")
