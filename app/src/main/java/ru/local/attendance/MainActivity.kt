@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -386,6 +387,7 @@ private fun PersonForm(search: FanSearch, notify: (String) -> Unit, canSave: Boo
     val valid = canSave && surname.isNotBlank() && name.isNotBlank() && !busy
     val first = remember { FocusRequester() }
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val commit: () -> Unit = {
         if (valid && !busy) {
@@ -430,6 +432,8 @@ private fun PersonForm(search: FanSearch, notify: (String) -> Unit, canSave: Boo
                                 group = fan.groupCode
                                 selectedFan = fan.id
                                 active = -1
+                                focus.clearFocus()
+                                keyboard?.hide()
                             }.padding(12.dp))
                     }
                 }

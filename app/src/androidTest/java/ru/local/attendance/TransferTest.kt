@@ -7,6 +7,8 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -324,12 +326,20 @@ class TransferTest {
         ui.runOnUiThread { ui.activity.setContent { Attendance(db) } }
         see("developed by teplovoooz")
         fun field(label: String) = ui.onNode(hasText(label) and hasSetTextAction())
+        fun waitForKeyboard(visible: Boolean) = ui.waitUntil(5000) {
+            ui.runOnUiThread {
+                ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == visible
+            }
+        }
         for ((key,value) in listOf("Фамилия" to "лОв","Имя" to "лЕ","Группа" to "001")) {
             field(key).performClick()
             field(key).performTextReplacement(value)
             see("Условный Лев · ГР-001")
+            waitForKeyboard(true)
             ui.onNodeWithText("Условный Лев · ГР-001")
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            waitForKeyboard(false)
         }
         ui.onNodeWithText("Добавить").performScrollTo().performClick()
         ui.waitUntil(10000) { runBlocking { db.snapshot(first).size == 1 } }
