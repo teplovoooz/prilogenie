@@ -7,9 +7,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import android.view.inputmethod.InputMethodManager
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -70,16 +67,6 @@ class AttendanceTest {
         ui.waitUntil(10000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
         ui.waitUntil(10000) { ui.onAllNodesWithText("Ёлкина Алёна").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Группа ИС-24").assertExists()
-        val filename = InstrumentationRegistry.getArguments().getString("exportFile")
-        if (filename != null) {
-            ui.onNodeWithText("Экспорт в Word").performClick()
-            ui.onNode(hasSetTextAction() and hasText(title)).performTextReplacement(filename)
-            ui.onNodeWithText("Выбрать папку").performClick()
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            val button = device.wait(Until.findObject(By.res("android", "button1")), 10000)
-            requireNotNull(button) { "Не найдена кнопка сохранения Android" }.click()
-            ui.waitUntil(10000) { ui.onAllNodesWithText("Файл Word сохранён").fetchSemanticsNodes().isNotEmpty() }
-        }
         removeTestEvent(context, title)
         prefs.edit().remove("event").commit()
     }

@@ -46,10 +46,12 @@ class TransferTest {
         val event = db.insert(Event("Товарищеская игра", gameDate = today()))
         db.addVisit(Visit(event, db.insertFan(before)))
         try {
-            ui.onNodeWithContentDescription(ui.activity.getString(R.string.settings)).performClick()
+            ui.onNodeWithContentDescription(ui.activity.getString(R.string.profile)).performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.settings)).performClick()
             ui.onNodeWithText("English").performClick()
             see("Settings")
             ui.onNodeWithText("Done").performClick()
+            ui.onNodeWithText("Back").performClick()
             see("Today")
             ui.activityRule.scenario.recreate()
             see("Today")
@@ -78,11 +80,15 @@ class TransferTest {
         val prefs = ui.activity.appearancePreferences()
         val previous = prefs.getBoolean("dark_theme",false)
         val label = ui.activity.getString(R.string.dark_theme)
-        fun settings() = ui.onNodeWithContentDescription(ui.activity.getString(R.string.settings)).performClick()
+        fun settings() {
+            ui.onNodeWithContentDescription(ui.activity.getString(R.string.profile)).performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.settings)).performClick()
+        }
         try {
             settings()
             ui.onNodeWithContentDescription(label).performClick()
             ui.onNodeWithText(ui.activity.getString(R.string.done)).performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.back)).performClick()
             ui.activityRule.scenario.recreate()
             settings()
             val toggle = ui.onNodeWithContentDescription(label)

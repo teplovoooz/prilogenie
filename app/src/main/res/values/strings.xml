@@ -117,4 +117,26 @@
     <string name="game_position">Игра %1$d из %2$d</string>
     <string name="previous_game">Предыдущая карточка игры</string>
     <string name="next_game">Следующая карточка игры</string>
+    <string name="profile">Профиль</string>
+    <string name="choose_reports_folder">Выбрать папку отчётов</string>
+    <string name="folder_help">В системном окне выберите «Документы». Приложение создаст в ней папку «Посещаемость». Если папка «Посещаемость» уже есть, можно выбрать её напрямую.</string>
+    <string name="folder_required">Нужен доступ к папке отчётов</string>
+    <string name="folder_failed">Не удалось открыть папку «Посещаемость». Выберите папку заново.</string>
+    <string name="report_saved_name">Сохранён файл «%1$s»</string>
+    <string name="send_file">Отправить файл</string>
+    <string name="no_word_reports">Отчётов пока нет. Сначала экспортируйте отчёт на экране игры.</string>
+    <string name="report_list_failed">Не удалось прочитать папку отчётов</string>
+    <string name="mail_settings">Настройки почты</string>
+    <string name="email_to">Кому</string>
+    <string name="email_subject">Тема</string>
+    <string name="email_body">Текст письма</string>
+    <string name="saved_addresses">Сохранённые адреса</string>
+    <string name="remember_address">Запомнить адрес</string>
+    <string name="bad_email">Введите корректный адрес электронной почты</string>
+    <string name="open_letter">Открыть письмо</string>
+    <string name="report_missing">Отчёт удалён или недоступен</string>
+    <string name="no_mail_app">На устройстве нет доступного почтового приложения для этого вложения</string>
+    <string name="choose_mail_app">Выберите почтовое приложение</string>
+    <string name="mail_template_saved">Шаблон письма сохранён</string>
+    <string name="no_saved_addresses">Сохранённых адресов пока нет</string>
 </resources>

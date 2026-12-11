@@ -117,4 +117,26 @@
     <string name="game_position">Game %1$d of %2$d</string>
     <string name="previous_game">Previous game card</string>
     <string name="next_game">Next game card</string>
+    <string name="profile">Profile</string>
+    <string name="choose_reports_folder">Choose report folder</string>
+    <string name="folder_help">In the system picker, choose Documents to create the «Посещаемость» folder there. If that folder already exists, you can select it directly.</string>
+    <string name="folder_required">Report folder access is required</string>
+    <string name="folder_failed">Could not open the «Посещаемость» folder. Select the folder again.</string>
+    <string name="report_saved_name">Saved “%1$s”</string>
+    <string name="send_file">Send a file</string>
+    <string name="no_word_reports">No reports yet. Export a report from a game first.</string>
+    <string name="report_list_failed">Could not read the report folder</string>
+    <string name="mail_settings">Mail settings</string>
+    <string name="email_to">To</string>
+    <string name="email_subject">Subject</string>
+    <string name="email_body">Message</string>
+    <string name="saved_addresses">Saved addresses</string>
+    <string name="remember_address">Remember address</string>
+    <string name="bad_email">Enter a valid email address</string>
+    <string name="open_letter">Open email</string>
+    <string name="report_missing">The report was deleted or is unavailable</string>
+    <string name="no_mail_app">No available email app can open this attachment</string>
+    <string name="choose_mail_app">Choose an email app</string>
+    <string name="mail_template_saved">Email template saved</string>
+    <string name="no_saved_addresses">No saved addresses yet</string>
 </resources>

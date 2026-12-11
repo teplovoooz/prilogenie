@@ -3,9 +3,7 @@ package ru.local.attendance
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) {
@@ -90,7 +87,6 @@ internal fun Attendance(db: Records) {
 @Composable
 private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, setDark: (Boolean) -> Unit) {
     val strings = LocalContext.current
-    val context = strings
     val timeline = remember(events) { GameTimeline(events) }
     val search = rememberFanSearch(db)
     val pageState = rememberSaveableStateHolder()
@@ -102,12 +98,9 @@ private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, s
     var legacy by rememberSaveable { mutableLongStateOf(0L) }
     var legacyPicker by rememberSaveable { mutableStateOf(false) }
     var month by rememberSaveable { mutableStateOf(false) }
-    var settings by rememberSaveable { mutableStateOf(false) }
+    var profile by rememberSaveable { mutableStateOf(false) }
     var directory by rememberSaveable { mutableStateOf(false) }
     var removeEvent by rememberSaveable { mutableLongStateOf(0L) }
-    var exportName by rememberSaveable { mutableStateOf(false) }
-    var exportId by rememberSaveable { mutableLongStateOf(0L) }
-    var exportTitle by rememberSaveable { mutableStateOf("") }
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notify: (String) -> Unit = { scope.launch { messages.showSnackbar(it) } }
@@ -134,32 +127,11 @@ private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, s
             catch (e: Exception) { e }
         }.await()?.let { throw it }
     }
-    val export: (Event) -> Unit = { event ->
-        exportId = event.id
-        exportTitle = event.title
-        exportName = true
-    }
+    val reports = remember(strings) { ReportFolder(strings) }
+    val reportActions = reportActions(db, reports, notify)
+    val export = reportActions.export
     val undated = remember(events) { events.filter { it.gameDate == null } }
     val legacyEvent = undated.find { it.id == legacy }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(WordReport.MIME)) { uri ->
-        if (uri != null) {
-            val id = exportId
-            val title = exportTitle
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        val rows = db.snapshot(id).map { listOf(it.surname, it.name, it.groupCode) }
-                        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: error(strings.getString(R.string.file_unavailable))
-                        stream.use { WordReport.write(it, title, rows, strings.getString(R.string.report_total, rows.size),
-                            arrayOf(R.string.report_number, R.string.last_name, R.string.first_name, R.string.group_label)
-                                .map { label -> strings.getString(label) }.toTypedArray()) }
-                    }
-                    notify(strings.getString(R.string.word_saved))
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { notify(strings.getString(R.string.save_failed, e.description(strings, R.string.file_unavailable))) }
-            }
-        }
-    }
     BackHandler(enabled = directory || legacy != 0L || draft) {
         directory = false
         legacy = 0
@@ -167,15 +139,16 @@ private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, s
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(messages) }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 12.dp)) {
-            if (directory) FanDirectory(db,search) { directory = false }
+            if (profile) Profile(reports, reportActions, dark, setDark, notify) { profile = false }
+            else if (directory) FanDirectory(db,search) { directory = false }
             else {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(strings.getString(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
                         Text("developed by teplovoooz", style = MaterialTheme.typography.bodySmall)
                     }
-                    IconButton(onClick = { settings = true }) {
-                        Icon(painterResource(R.drawable.ic_settings), contentDescription = strings.getString(R.string.settings))
+                    IconButton(onClick = { profile = true }) {
+                        Icon(painterResource(R.drawable.ic_profile), contentDescription = strings.getString(R.string.profile))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -241,7 +214,6 @@ private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, s
             }
         }
     }
-    if (settings) AppearanceDialog(dark, setDark) { settings = false }
     if (month) MonthDialog(GameDay(dayNumber),timeline,{ month = false }) { day, id ->
         month = false
         open(day,id)
@@ -261,12 +233,6 @@ private fun AttendanceScreens(db: Records, events: List<Event>, dark: Boolean, s
             db.deleteEvent(event)
             pageState.removeState(event.id)
         }
-    }
-    if (exportName) NameDialog(strings.getString(R.string.export_word), strings.getString(R.string.filename), exportTitle.replace(Regex("""[/\\]"""), "_"),
-        strings.getString(R.string.choose_folder), { exportName = false }) { value ->
-        exportName = false
-        try { save.launch(WordReport.filename(value)) }
-        catch (e: android.content.ActivityNotFoundException) { notify(strings.getString(R.string.picker_unavailable)) }
     }
 }
 
@@ -351,18 +317,6 @@ private fun DraftCard(search: FanSearch, day: GameDay, emptyDay: Boolean, notify
             }
         }
     }
-}
-
-@Composable
-private fun NameDialog(title: String, label: String, initial: String, confirm: String,
-    close: () -> Unit, submit: (String) -> Unit) {
-    val strings = LocalContext.current
-    var value by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
-        OutlinedTextField(value, { value = it }, singleLine = true, label = { Text(label) })
-    }, confirmButton = {
-        TextButton(onClick = { submit(value.trim()) }, enabled = value.isNotBlank()) { Text(confirm) }
-    }, dismissButton = { TextButton(onClick = close) { Text(strings.getString(R.string.cancel)) } })
 }
 
 @Composable
