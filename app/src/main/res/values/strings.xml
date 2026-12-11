@@ -114,4 +114,7 @@
     <string name="save_title">Сохранить название</string>
     <string name="dark_theme">Тёмная тема</string>
     <string name="delete_game">Удалить игру</string>
+    <string name="game_position">Игра %1$d из %2$d</string>
+    <string name="previous_game">Предыдущая карточка игры</string>
+    <string name="next_game">Следующая карточка игры</string>
 </resources>

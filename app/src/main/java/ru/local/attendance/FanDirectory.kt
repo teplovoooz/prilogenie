@@ -13,42 +13,38 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun FanDirectory(db: Records, back: () -> Unit) {
+internal fun FanDirectory(db: Records, search: FanSearch, back: () -> Unit) {
     val strings = LocalContext.current
-    val fans by remember(db) { db.fans() }.collectAsState(initial = emptyList())
     var query by rememberSaveable { mutableStateOf("") }
     var edit by rememberSaveable { mutableStateOf<Long?>(null) }
     var remove by rememberSaveable { mutableLongStateOf(0L) }
-    val visible = remember(fans, query) {
-        val needle = normalized(query)
-        fans.filter { normalized("${it.surname} ${it.name} ${it.groupCode}").contains(needle) }
-            .sortedWith(compareBy({ normalized(it.surname) }, { normalized(it.name) }, { it.groupCode }))
-    }
+    val visible = fanMatches(search,query)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = back) { Text(strings.getString(R.string.back)) }
         TextButton(onClick = { edit = 0 }) { Text(strings.getString(R.string.add_person)) }
     }
-    Text(strings.getString(R.string.directory_count, fans.size), style = MaterialTheme.typography.headlineSmall)
+    Text(strings.getString(R.string.directory_count, search.byId.size), style = MaterialTheme.typography.headlineSmall)
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text(strings.getString(R.string.search_fans)) })
-    if (visible.isEmpty()) Text(if (query.isBlank()) strings.getString(R.string.empty_directory) else strings.getString(R.string.no_results),
+    if (visible?.isEmpty() == true) Text(if (query.isBlank()) strings.getString(R.string.empty_directory) else strings.getString(R.string.no_results),
         Modifier.padding(vertical = 12.dp))
     LazyColumn {
-        items(visible, key = { it.id }) { fan ->
+        items(visible.orEmpty(), key = { it.id }) { fan ->
             ListItem(headlineContent = { Text("${fan.surname} ${fan.name}") },
                 supportingContent = { Text(if (fan.groupCode.isEmpty()) strings.getString(R.string.no_group) else strings.getString(R.string.group_value, fan.groupCode)) },
                 modifier = Modifier.clickable { edit = fan.id })
             HorizontalDivider()
         }
     }
-    val current = fans.find { it.id == edit }
+    val current = search.byId[edit]
     if (edit == 0L || current != null) key(edit) {
         FanDialog(db, current, { edit = null }, { remove = it; edit = null })
     }
-    fans.find { it.id == remove }?.let { fan ->
+    search.byId[remove]?.let { fan ->
         DeleteDialog(strings.getString(R.string.delete_from_directory_question), strings.getString(R.string.delete_fan_info, fan.surname, fan.name, fan.groupCode),
             { remove = 0 }) { db.deleteFan(fan) }
     }
@@ -71,7 +67,8 @@ internal fun FanDialog(db: Records, fan: Fan?, close: () -> Unit, remove: ((Long
                 OutlinedTextField(name, { name = it }, label = { Text(strings.getString(R.string.first_name)) }, singleLine = true)
                 OutlinedTextField(group, { group = it }, label = { Text(strings.getString(R.string.group_label)) }, singleLine = true)
                 if (fan != null) {
-                    val history by remember(db,fan.id) { db.history(fan.id) }.collectAsState(initial = emptyList())
+                    val history by remember(db,fan.id) { db.history(fan.id) }
+                        .collectAsState(initial = emptyList(), context = Dispatchers.Main.immediate)
                     Text(strings.getString(R.string.history_count, history.size), style = MaterialTheme.typography.titleMedium)
                     history.forEach { event -> Text("${event.gameDate?.let(::displayDate) ?: strings.getString(R.string.no_date)} · ${event.title}") }
                 }

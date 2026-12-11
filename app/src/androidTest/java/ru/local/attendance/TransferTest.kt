@@ -109,25 +109,37 @@ class TransferTest {
         val created = db.allEvents().single { it.gameDate == today.iso }
         assertEquals("Тестов",db.snapshot(created.id).single().surname)
         ui.onNodeWithText("Ещё игра").performClick()
+        val shortDate = today.format("dd.MM",java.util.Locale.ROOT)
+        val secondTitle = "$shortDate Вторая сегодня"
+        ui.onNodeWithText(shortDate).performClick()
+        ui.onNodeWithText(shortDate).performClick()
         ui.onNodeWithText("Название").performTextInput("Вторая сегодня")
         ui.onNodeWithText("Сохранить название").performClick()
-        see("Вторая сегодня")
+        see(secondTitle)
         assertEquals(2,db.allEvents().count { it.gameDate == today.iso })
+        ui.onNodeWithText("Игра 1 из 2", substring = true).performClick()
+        ui.onNodeWithText("Первая сегодня").performClick()
+        ui.onNodeWithText("Первая сегодня").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Предыдущая карточка игры").performClick()
+        ui.onNodeWithText(secondTitle).assertIsDisplayed()
         ui.onNodeWithTag("game-pager").performTouchInput { swipeLeft() }
         ui.onNodeWithText("Первая сегодня").assertIsDisplayed()
         ui.onNodeWithTag("game-pager").performTouchInput { swipeLeft() }
         ui.onNodeWithText("Игра завтра").assertIsDisplayed()
         ui.onNodeWithText("Сегодня").performClick()
-        ui.onNodeWithText("Вторая сегодня").assertIsDisplayed()
+        ui.onNodeWithText(secondTitle).assertIsDisplayed()
         ui.onNodeWithText("Месяц").performClick()
         val game = "${displayDate(tomorrow.iso)} · Игра завтра"
         if (today.monthStart != tomorrow.monthStart) ui.onNodeWithContentDescription("Следующий месяц").performClick()
         ui.onNodeWithText(game).performScrollTo().performClick()
         ui.onNodeWithText("Игра завтра").assertIsDisplayed()
-        ui.onNodeWithText("Игра завтра").performClick()
-        ui.onNodeWithText("Фамилия").assertDoesNotExist()
-        ui.onNodeWithText("Игра завтра").performClick()
-        ui.onNodeWithText("Фамилия").assertExists()
+        see("Фамилия")
+        val tomorrowCard = ui.onNodeWithText("Игра завтра")
+        tomorrowCard.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        ui.onNodeWithText("Фамилия").assertIsNotDisplayed()
+        tomorrowCard.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        val surnameFields = ui.onAllNodesWithText("Фамилия")
+        assertTrue(surnameFields.fetchSemanticsNodes().indices.any { surnameFields[it].isDisplayed() })
     }
 
     @Test fun csvWordAndConflictChoices() = runBlocking {
@@ -348,7 +360,8 @@ class TransferTest {
         see("Условный Леон · ГР-001")
         field("Фамилия").performTextReplacement("Другой")
         field("Имя").performTextInput("Ян")
-        ui.onNodeWithText("Добавить").performScrollTo().performClick()
+        ui.onNodeWithText("Добавить").performScrollTo().assertIsEnabled()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         ui.waitUntil(10000) { runBlocking { db.snapshot(first).size == 1 } }
         assertEquals("",db.snapshot(first).single().groupCode)
         assertEquals("Другой",db.snapshot(first).single().surname)

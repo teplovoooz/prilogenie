@@ -1,4 +1,6 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/white" />
-    <item><bitmap android:src="@drawable/startup_logo" android:gravity="center" /></item>
+    <item android:drawable="@color/startup_background" />
+    <item>
+        <bitmap android:src="@drawable/startup_logo" android:gravity="center" android:tint="@color/startup_logo_color" />
+    </item>
 </layer-list>

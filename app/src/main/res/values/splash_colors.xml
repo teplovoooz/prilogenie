@@ -1,0 +1,9 @@
+<resources>
+    <color name="attendance_background_light">#F4FAFF</color>
+    <color name="attendance_background_dark">#101419</color>
+    <color name="attendance_blue_light">#00599F</color>
+    <color name="attendance_blue_dark">#9DCCFF</color>
+    <color name="startup_background">@color/attendance_background_light</color>
+    <color name="startup_logo_color">@color/attendance_blue_light</color>
+    <bool name="startup_light_bars">true</bool>
+</resources>

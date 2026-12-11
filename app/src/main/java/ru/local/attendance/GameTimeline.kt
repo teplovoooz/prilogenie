@@ -36,38 +36,42 @@ internal data class GameDay(val number: Int) {
 internal data class GamePage(val day: GameDay, val event: Event?)
 
 internal class GameTimeline(events: List<Event>) {
-    private val first = GameDay.parse("0001-01-01")
-    private val last = GameDay.parse("9999-12-31")
     private val byDate = events.filter { it.gameDate != null }.groupBy { it.gameDate!! }
-    private val extraDays = byDate.entries.sortedBy { it.key }.flatMap { (date, games) ->
-        List(games.size - 1) { GameDay.parse(date).number }
+        .mapKeys { (date, _) -> GameDay.parse(date).number }
+    private val extraDays = byDate.entries.sortedBy { it.key }.flatMap { (day, games) ->
+        List(games.size - 1) { day }
+    }.toIntArray()
+    // The first game uses the date's normal page. Further games each add one page.
+    private val extraPages = IntArray(extraDays.size) { offset ->
+        extraDays[offset] - firstDay + offset + 1
     }
-    fun games(day: GameDay): List<Event> = byDate[day.iso].orEmpty()
-    val size = start(last) + maxOf(1, games(last).size)
+    fun games(day: GameDay): List<Event> = byDate[day.number].orEmpty()
+    val size = lastDay - firstDay + 1 + extraPages.size
 
-    private fun start(day: GameDay): Int {
-        var low = 0
-        var high = extraDays.size
-        while (low < high) {
-            val mid = (low + high) / 2
-            if (extraDays[mid] < day.number) low = mid + 1 else high = mid
-        }
-        return day.number - first.number + low
-    }
+    private fun start(day: GameDay): Int = day.number - firstDay + extraDays.countBefore(day.number)
 
     fun index(day: GameDay, id: Long = 0L): Int {
-        val safeDay = GameDay(day.number.coerceIn(first.number,last.number))
+        val safeDay = GameDay(day.number.coerceIn(firstDay,lastDay))
         return start(safeDay) + games(safeDay).indexOfFirst { it.id == id }.coerceAtLeast(0)
     }
 
     fun page(index: Int): GamePage {
-        var low = first.number
-        var high = last.number
-        while (low < high) {
-            val mid = (low + high + 1) / 2
-            if (start(GameDay(mid)) <= index) low = mid else high = mid - 1
-        }
-        val day = GameDay(low)
+        val day = GameDay(firstDay + index - extraPages.countBefore(index + 1))
         return GamePage(day, games(day).getOrNull(index - start(day)))
+    }
+
+    private fun IntArray.countBefore(value: Int): Int {
+        var low = 0
+        var high = size
+        while (low < high) {
+            val mid = (low + high) / 2
+            if (this[mid] < value) low = mid + 1 else high = mid
+        }
+        return low
+    }
+
+    private companion object {
+        val firstDay = GameDay.parse("0001-01-01").number
+        val lastDay = GameDay.parse("9999-12-31").number
     }
 }

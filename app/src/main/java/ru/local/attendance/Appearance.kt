@@ -1,6 +1,8 @@
 package ru.local.attendance
 
 import android.content.Context
+import android.app.UiModeManager
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -36,18 +38,27 @@ private val dark = darkColorScheme(
 
 internal fun Context.appearancePreferences() = getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
+internal fun Context.syncStartupTheme(dark: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
+        )
+    }
+}
+
 @Composable
 internal fun AttendanceTheme(content: @Composable (Boolean, (Boolean) -> Unit) -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.appearancePreferences() }
     var darkMode by remember(prefs) { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
-    SideEffect {
+    LaunchedEffect(context, darkMode) {
         (context as? MainActivity)?.applySystemBars(darkMode)
     }
     MaterialTheme(colorScheme = if (darkMode) dark else light) {
         content(darkMode) { enabled ->
             darkMode = enabled
             prefs.edit().putBoolean("dark_theme", enabled).apply()
+            context.syncStartupTheme(enabled)
         }
     }
 }

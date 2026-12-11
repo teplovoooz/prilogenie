@@ -114,4 +114,7 @@
     <string name="save_title">Save title</string>
     <string name="dark_theme">Dark theme</string>
     <string name="delete_game">Delete game</string>
+    <string name="game_position">Game %1$d of %2$d</string>
+    <string name="previous_game">Previous game card</string>
+    <string name="next_game">Next game card</string>
 </resources>

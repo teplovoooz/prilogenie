@@ -1,0 +1,5 @@
+<resources>
+    <color name="startup_background">@color/attendance_background_dark</color>
+    <color name="startup_logo_color">@color/attendance_blue_dark</color>
+    <bool name="startup_light_bars">false</bool>
+</resources>
